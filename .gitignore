@@ -24,10 +24,16 @@ copper-app/_deploy*.py
 !chili3d/packages/wasm/lib/
 !chili3d/packages/wasm/lib/**
 
-# === CuPlateUnfolder: 只保留 deploy/ ===
+# === CuPlateUnfolder: 只保留 deploy/ 和 lap_wire/build/ ===
 !CuPlateUnfolder/
 !CuPlateUnfolder/deploy/
 !CuPlateUnfolder/deploy/**
+
+# lap_wire WASM 编译产物 (搭接检测需要)
+!CuPlateUnfolder/lap_wire/
+!CuPlateUnfolder/lap_wire/build/
+!CuPlateUnfolder/lap_wire/build/lap_wire.js
+!CuPlateUnfolder/lap_wire/build/lap_wire.wasm
 
 # 排除 deploy 下的 .git (已删除, 保险起见)
 CuPlateUnfolder/deploy/.git/
