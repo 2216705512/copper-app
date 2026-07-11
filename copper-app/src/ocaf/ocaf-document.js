@@ -119,7 +119,7 @@ export class OcafDocument {
 
         // 判断是否使用 v2 (有缓存数据)
         const hasCaches = !!(this.caches && (
-            this.caches.classifyCache || this.caches.unfoldFeaturesCache || this.caches.unfoldedStepCache
+            this.caches.classifyCache || this.caches.unfoldFeaturesCache || this.caches.unfoldedStepCache || this.caches.lapWireResult
         ));
         const useV2 = hasCaches;
         const magicStr = useV2 ? MAGIC_V2 : MAGIC_V1;
@@ -152,7 +152,7 @@ export class OcafDocument {
         });
 
         // 3. v2: 缓存块
-        let classifyJsonBytes = null, unfoldFeatJsonBytes = null, unfoldedStepBlocks = [];
+        let classifyJsonBytes = null, unfoldFeatJsonBytes = null, unfoldedStepBlocks = [], lapWireJsonBytes = null;
         if (useV2) {
             // classifyCache (JSON)
             if (this.caches.classifyCache) {
@@ -175,6 +175,10 @@ export class OcafDocument {
                     return block;
                 });
             }
+            // lapWireResult (JSON, WASM 返回的检测结果)
+            if (this.caches.lapWireResult) {
+                lapWireJsonBytes = new TextEncoder().encode(JSON.stringify(this.caches.lapWireResult));
+            }
         }
 
         // 4. 计算总大小
@@ -186,6 +190,7 @@ export class OcafDocument {
             totalSize += 4 + (unfoldFeatJsonBytes ? unfoldFeatJsonBytes.length : 0);
             totalSize += 4;  // unfoldedStepCount
             for (const b of unfoldedStepBlocks) totalSize += b.byteLength;
+            totalSize += 4 + (lapWireJsonBytes ? lapWireJsonBytes.length : 0);  // lapWireResult
         }
 
         // 5. 拼接
@@ -212,6 +217,9 @@ export class OcafDocument {
             // unfoldedStepCache: [count 4B][blocks...]
             dv.setUint32(offset, unfoldedStepBlocks.length, true); offset += 4;
             for (const b of unfoldedStepBlocks) { out.set(b, offset); offset += b.byteLength; }
+            // lapWireResult: [len 4B][json]  (len=0 表示无, 向后兼容: 旧 v2 文件无此块)
+            dv.setUint32(offset, lapWireJsonBytes ? lapWireJsonBytes.length : 0, true); offset += 4;
+            if (lapWireJsonBytes) { out.set(lapWireJsonBytes, offset); offset += lapWireJsonBytes.length; }
         }
 
         return out;
@@ -303,6 +311,21 @@ export class OcafDocument {
                     unfoldedStepCache.push({ nodeId, stepBytes });
                 }
                 caches.unfoldedStepCache = stepCount > 0 ? unfoldedStepCache : null;
+
+                // lapWireResult: [len 4B][json]  (向后兼容: 旧 v2 文件无此块, offset 已到末尾)
+                if (offset < bytes.length) {
+                    const lapWireLen = dv.getUint32(offset, true); offset += 4;
+                    if (lapWireLen > 0) {
+                        caches.lapWireResult = JSON.parse(
+                            new TextDecoder().decode(bytes.subarray(offset, offset + lapWireLen))
+                        );
+                        offset += lapWireLen;
+                    } else {
+                        caches.lapWireResult = null;
+                    }
+                } else {
+                    caches.lapWireResult = null;
+                }
 
                 doc.setCaches(caches);
             }

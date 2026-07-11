@@ -48,7 +48,8 @@ function normalizeUnfoldParams(p) {
 // ============================================================
 class Project {
     constructor({ id, name, doc, createdAt, updatedAt, unfoldParams,
-                  classifyCache, unfoldFeaturesCache, unfoldedStepCache }) {
+                  classifyCache, unfoldFeaturesCache, unfoldedStepCache,
+                  lapWireResult }) {
         this.id = id;
         this.name = name;
         this.doc = doc;                    // OcafDocument 实例
@@ -62,9 +63,11 @@ class Project {
         // classifyCache:        Array<{nodeId, type, thick, width, msg}> | null
         // unfoldFeaturesCache:  Array<{nodeId, feat}> | null  (feat 为可 JSON 化对象)
         // unfoldedStepCache:    Array<{nodeId, stepBytes: Uint8Array}> | null
+        // lapWireResult:        JSON 对象 | null  (搭接检测结果, WASM 返回的 JSON)
         this.classifyCache = classifyCache || null;
         this.unfoldFeaturesCache = unfoldFeaturesCache || null;
         this.unfoldedStepCache = unfoldedStepCache || null;
+        this.lapWireResult = lapWireResult || null;
     }
 }
 
@@ -135,12 +138,13 @@ export async function createProject(name) {
  * 用从 .occf 加载的缓存数据填充已打开工程的分类/展开缓存
  * (用于 loadClassificationFile 自动创建工程后恢复缓存)
  */
-export function setProjectCaches(id, { classifyCache, unfoldFeaturesCache, unfoldedStepCache }) {
+export function setProjectCaches(id, { classifyCache, unfoldFeaturesCache, unfoldedStepCache, lapWireResult }) {
     assertCurrent(id);
     const proj = currentProject;
     if (classifyCache !== undefined) proj.classifyCache = classifyCache;
     if (unfoldFeaturesCache !== undefined) proj.unfoldFeaturesCache = unfoldFeaturesCache;
     if (unfoldedStepCache !== undefined) proj.unfoldedStepCache = unfoldedStepCache;
+    if (lapWireResult !== undefined) proj.lapWireResult = lapWireResult;
     proj.dirty = true;
 }
 
@@ -172,6 +176,7 @@ export async function openProject(id) {
         classifyCache: record.classifyCache || null,
         unfoldFeaturesCache: record.unfoldFeaturesCache || null,
         unfoldedStepCache: record.unfoldedStepCache || null,
+        lapWireResult: record.lapWireResult || null,
     });
 
     // 构建所有装配体的 AppNode 树
@@ -218,6 +223,7 @@ export async function saveProject(id) {
         classifyCache: proj.classifyCache || null,
         unfoldFeaturesCache: proj.unfoldFeaturesCache || null,
         unfoldedStepCache: proj.unfoldedStepCache || null,
+        lapWireResult: proj.lapWireResult || null,
     });
     proj.updatedAt = ts;
     proj.dirty = false;

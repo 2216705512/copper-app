@@ -227,11 +227,18 @@ async function _loadOcafProjectFormat(buf, file) {
       proj.classifyCache = caches.classifyCache || null;
       proj.unfoldFeaturesCache = caches.unfoldFeaturesCache || null;
       proj.unfoldedStepCache = caches.unfoldedStepCache || null;
+      proj.lapWireResult = caches.lapWireResult || null;
     }
 
     // 渲染工程场景 (keepClassify=true 使 renderProjectScene 从 proj 恢复 cs 缓存)
     const { renderProjectScene } = await import('../tool/project.js');
     renderProjectScene(proj, { keepClassify: true });
+
+    // 恢复搭接检测结果 (如有)
+    if (proj.lapWireResult) {
+      const { restoreLapWires } = await import('./lap-wire.js');
+      restoreLapWires(proj.lapWireResult);
+    }
   } catch (e) {
     console.error('[loadOcafProjectFormat] failed:', e);
     alert('加载工程文件失败: ' + e.message);

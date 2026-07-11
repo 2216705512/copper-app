@@ -133,7 +133,7 @@ async function callLapWireWasm(stepBytes) {
 // ============================================================
 // Three.js 渲染搭接线
 // ============================================================
-function renderLapWires(lapResult) {
+export function renderLapWires(lapResult) {
   // 先清除已有标记
   clearLapWireMarkers();
 
@@ -236,6 +236,18 @@ export function showLapWireMarkers() {
     if (!s.rendererCtx.scene.children.includes(lapWireState.lapWireGroup)) {
       s.rendererCtx.scene.add(lapWireState.lapWireGroup);
     }
+  }
+}
+
+// ============================================================
+// 从保存的检测结果恢复搭接线 (打开工程时调用)
+// ============================================================
+export function restoreLapWires(lapResult) {
+  if (!lapResult?.lapPairs?.length) return;
+  lapWireState.lapWireResult = lapResult;
+  const rendered = renderLapWires(lapResult);
+  if (rendered > 0) {
+    dom.status.textContent = `已恢复搭接检测: ${lapResult.partCount} 零件, ${lapResult.lapPairs.length} 对, ${rendered} 条搭接线`;
   }
 }
 

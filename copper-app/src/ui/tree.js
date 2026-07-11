@@ -24,11 +24,20 @@ const TYPE_NAMES = { 0: '条料加工', 1: '切割加工', 2: '切后折弯', '-
 (function initTreeResizer() {
     const resizer = document.getElementById('treeResizer');
     const panel = document.querySelector('.tree-panel');
+    const asmTabs = document.getElementById('asmTabs');
     if (!resizer || !panel) return;
+
+    // 同步 asm-tabs 的 left 位置 (紧跟 tree-panel 右侧 + 10px 间距)
+    function syncAsmTabsLeft(width) {
+        if (asmTabs) asmTabs.style.left = (width + 10) + 'px';
+    }
 
     // 恢复上次宽度
     const savedW = localStorage.getItem('treePanelWidth');
-    if (savedW) panel.style.width = savedW + 'px';
+    if (savedW) {
+        panel.style.width = savedW + 'px';
+        syncAsmTabsLeft(parseInt(savedW, 10));
+    }
 
     let dragging = false;
     resizer.addEventListener('mousedown', (e) => {
@@ -42,6 +51,7 @@ const TYPE_NAMES = { 0: '条料加工', 1: '切割加工', 2: '切后折弯', '-
         if (!dragging) return;
         const w = Math.max(180, Math.min(600, e.clientX));
         panel.style.width = w + 'px';
+        syncAsmTabsLeft(w);
     });
     document.addEventListener('mouseup', () => {
         if (!dragging) return;
@@ -49,7 +59,9 @@ const TYPE_NAMES = { 0: '条料加工', 1: '切割加工', 2: '切后折弯', '-
         resizer.classList.remove('dragging');
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
-        localStorage.setItem('treePanelWidth', panel.style.width.replace('px', ''));
+        const w = parseInt(panel.style.width.replace('px', ''), 10);
+        localStorage.setItem('treePanelWidth', w);
+        syncAsmTabsLeft(w);
     });
 })();
 

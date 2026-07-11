@@ -5,11 +5,12 @@ import { AppNode, registerAppNodeTree, getMaterial, clearNodeMap } from '../pipe
 import { meshAppNodeTree } from '../pipeline/brep-mesher.js';
 import { buildThreeSceneTree, resetColorIndex } from '../pipeline/three-builder.js';
 import { fitCameraToModel } from '../pipeline/scene-renderer.js';
-import { state, classifyState as cs, unfoldState } from '../app/state.js';
+import { state, classifyState as cs, unfoldState, lapWireState } from '../app/state.js';
 import { dom } from '../app/dom.js';
 import { buildTreeUI, buildNodeIdMap, clearSelection, _classifyRemoveSinglePart } from '../ui/tree.js';
 import { resetAssemblyTabs } from '../ui/asm-tabs.js';
 import * as projectModel from '../ocaf/project-model.js';
+import { restoreLapWires, clearLapWireMarkers } from '../engine/lap-wire.js';
 
 const s = state;
 
@@ -127,13 +128,16 @@ export function renderProjectScene(proj, opts = {}) {
       ? new Map(proj.unfoldedStepCache.map(p => [p.nodeId, p.stepBytes]))
       : null;
   } else {
-    // 装配体集合发生变化 (添加/移除) → 清空分类缓存
+    // 装配体集合发生变化 (添加/移除) → 清空分类缓存和搭接检测结果
     cs.partClassifyCache = null;
     cs.unfoldFeaturesCache = null;
     cs.unfoldedStepCache = null;
     proj.classifyCache = null;
     proj.unfoldFeaturesCache = null;
     proj.unfoldedStepCache = null;
+    proj.lapWireResult = null;
+    lapWireState.lapWireResult = null;
+    clearLapWireMarkers();
   }
   cs.standaloneAssembliesCache = null;
   cs.originalStepBytes = new Uint8Array(0);
@@ -190,6 +194,10 @@ projectModel.events.onProjectOpened = (proj) => {
   renderProjectScene(proj, { keepClassify: true });
   refreshMenuState();
   loadUnfoldParamsToUI(proj);
+  // 恢复搭接检测结果 (如有)
+  if (proj.lapWireResult) {
+    restoreLapWires(proj.lapWireResult);
+  }
   dom.status.textContent = `📂 工程已打开: ${proj.name} (${proj.assemblies.size} 装配体)`;
   dom.status.style.color = '#10b981';
 };
@@ -204,6 +212,8 @@ projectModel.events.onProjectClosed = (proj) => {
   cs.unfoldedStepCache = null;
   cs.standaloneAssembliesCache = null;
   cs.preUnfoldSnapshot = null;
+  lapWireState.lapWireResult = null;
+  clearLapWireMarkers();
   dom.classifyBtn.textContent = 'CAM视图';
   dom.classifyBtn.disabled = true;
   dom.unfoldBtn.disabled = true;
@@ -295,6 +305,8 @@ dom.pmSave.addEventListener('click', async () => {
   proj.unfoldedStepCache = cs.unfoldedStepCache
     ? [...cs.unfoldedStepCache.entries()].map(([nodeId, stepBytes]) => ({ nodeId, stepBytes }))
     : null;
+  // 同步搭接检测结果
+  proj.lapWireResult = lapWireState.lapWireResult || null;
   try { await projectModel.saveProject(proj.id); }
   catch (e) { alert('保存失败: ' + e.message); }
   dom.projectMenu.classList.remove('open');
@@ -433,6 +445,7 @@ dom.pmTableBody.addEventListener('click', async (e) => {
         classifyCache: rec.classifyCache || null,
         unfoldFeaturesCache: rec.unfoldFeaturesCache || null,
         unfoldedStepCache: rec.unfoldedStepCache || null,
+        lapWireResult: rec.lapWireResult || null,
       });
       const v2Bytes = doc.save();
       const blob = new Blob([v2Bytes], { type: 'application/octet-stream' });

@@ -356,6 +356,8 @@ export async function toggleClassification() {
     buildNodeIdMap(s.currentModel);
     // 恢复装配体视图中检测的搭接线标记
     showLapWireMarkers();
+    // 还原装配体视图: 显示分页标签
+    if (dom.asmTabs) dom.asmTabs.style.display = '';
     dom.status.textContent = '已还原原始结构';
     dom.status.style.color = '#10b981';
     dom.batchUnfoldBtn.style.display = 'none';
@@ -400,7 +402,9 @@ export async function toggleClassification() {
   }
 
   buildTreeUI(classifiedRoot);
-  dom.status.textContent = '已切换到工程视图 — 点击零件以单独渲染';
+  // 进入 CAM视图: 隐藏装配体分页标签 (分类视图无装配体概念)
+  if (dom.asmTabs) dom.asmTabs.style.display = 'none';
+  dom.status.textContent = '已切换到工程视图 - 点击零件以单独渲染';
   dom.status.style.color = '#10b981';
   showBatchUnfoldIfApplicable();
 }
