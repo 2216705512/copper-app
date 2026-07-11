@@ -27,6 +27,7 @@
       <div class="pm-item" id="pmSave">💾 保存工程</div>
       <div class="pm-sep"></div>
       <div class="pm-item" id="pmManage">⚙ 工程管理…</div>
+      <div class="pm-item" id="pmProcess">🔧 工艺管理…</div>
       <div class="pm-sep"></div>
       <div class="pm-item" id="pmAddAsm">＋ 添加装配体…</div>
       <div class="pm-item" id="pmLoadLocal">📥 加载本地工程文件…</div>
@@ -118,20 +119,20 @@
         <button id="pmRefreshBtn">↻ 刷新</button>
       </div>
       <div class="pm-unfold-params" id="pmUnfoldParams">
-        <div class="pm-section-title">工艺参数 (展开系数)</div>
+        <div class="pm-section-title">工艺参数 (展开系数) - 当前工程 <span id="pmProcessName" style="color:#6b7280;font-weight:normal;">(默认)</span></div>
         <div class="pm-unfold-grid">
           <label title="平面K系数">平面 K</label>
-          <input type="number" id="flatK" value="-1" step="0.01">
+          <input type="number" id="flatK" value="-1" step="0.01" readonly>
           <label title="弯曲半径">弯曲 R</label>
-          <input type="number" id="flatR" value="-1" step="0.01">
+          <input type="number" id="flatR" value="-1" step="0.01" readonly>
           <label title="垂直K">垂直 K</label>
-          <input type="number" id="vertK" value="-1" step="0.01">
+          <input type="number" id="vertK" value="-1" step="0.01" readonly>
           <label title="垂直R">垂直 R</label>
-          <input type="number" id="vertR" value="-1" step="0.01">
+          <input type="number" id="vertR" value="-1" step="0.01" readonly>
           <label title="扭转系数">扭转系数</label>
-          <input type="number" id="twistC" value="1.0" step="0.01">
+          <input type="number" id="twistC" value="1.0" step="0.01" readonly>
         </div>
-        <div class="pm-unfold-hint">系数随工程保存；未打开工程时仅作临时输入。</div>
+        <div class="pm-unfold-hint">工艺参数已移至「工艺管理」独立管理，此处仅显示当前工程挂载的参数（只读）。<br>请在「工程 → 工艺管理」中创建工艺库并挂载到工程。</div>
       </div>
       <table>
         <thead>
@@ -145,6 +146,64 @@
         <tbody id="pmTableBody"></tbody>
       </table>
       <div class="pm-empty" id="pmEmpty">暂无工程，输入名称后点"新建"</div>
+    </div>
+  </div>
+</div>
+
+<!-- 工艺管理弹窗 -->
+<div class="project-modal hidden" id="processModal">
+  <div class="pm-box" style="max-width:780px;">
+    <div class="pm-titlebar">
+      <span>工艺管理</span>
+      <button class="pm-close" id="processModalClose">✕</button>
+    </div>
+    <div class="pm-body">
+      <!-- 编辑/新建区 -->
+      <div class="pm-toolbar" style="flex-wrap:wrap;gap:6px;">
+        <input type="text" id="processName" placeholder="工艺名称 (如: 紫铜-T2-标准)..." style="flex:1;min-width:180px;">
+        <select id="processMaterial" style="width:100px;">
+          <option value="紫铜">紫铜</option>
+          <option value="黄铜">黄铜</option>
+          <option value="青铜">青铜</option>
+          <option value="铍铜">铍铜</option>
+          <option value="铜铁合金">铜铁合金</option>
+          <option value="铝">铝</option>
+          <option value="其他">其他</option>
+        </select>
+      </div>
+      <div class="pm-unfold-params">
+        <div class="pm-section-title">展开系数 (默认: -1 -1 -1 -1 1.0)</div>
+        <div class="pm-unfold-grid">
+          <label title="平面K系数">平面 K</label>
+          <input type="number" id="procFlatK" value="-1" step="0.01">
+          <label title="弯曲半径">弯曲 R</label>
+          <input type="number" id="procFlatR" value="-1" step="0.01">
+          <label title="垂直K">垂直 K</label>
+          <input type="number" id="procVertK" value="-1" step="0.01">
+          <label title="垂直R">垂直 R</label>
+          <input type="number" id="procVertR" value="-1" step="0.01">
+          <label title="扭转系数">扭转系数</label>
+          <input type="number" id="procTwistC" value="1.0" step="0.01">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button id="processSaveBtn" style="padding:6px 16px;background:#10b981;color:#fff;border:none;border-radius:4px;cursor:pointer;">＋ 新建</button>
+        <button id="processResetBtn" style="padding:6px 16px;background:#6b7280;color:#fff;border:none;border-radius:4px;cursor:pointer;">↻ 重置</button>
+        <button id="processRefreshBtn" style="padding:6px 16px;background:#3b82f6;color:#fff;border:none;border-radius:4px;cursor:pointer;">↻ 刷新列表</button>
+      </div>
+      <!-- 工艺列表 -->
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>系数 (K,R,K,R,C)</th>
+            <th>更新时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="processTableBody"></tbody>
+      </table>
+      <div class="pm-empty" id="processEmpty">暂无工艺参数，请在上方填写后点"新建"</div>
     </div>
   </div>
 </div>

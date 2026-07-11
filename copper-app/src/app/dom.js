@@ -72,6 +72,24 @@ export const dom = {
   pmRefreshBtn: document.getElementById('pmRefreshBtn'),
   pmTableBody: document.getElementById('pmTableBody'),
   pmEmpty: document.getElementById('pmEmpty'),
+  pmProcess: document.getElementById('pmProcess'),
+  pmProcessName: document.getElementById('pmProcessName'),
+
+  // 工艺管理弹窗
+  processModal: document.getElementById('processModal'),
+  processModalClose: document.getElementById('processModalClose'),
+  processName: document.getElementById('processName'),
+  processMaterial: document.getElementById('processMaterial'),
+  procFlatK: document.getElementById('procFlatK'),
+  procFlatR: document.getElementById('procFlatR'),
+  procVertK: document.getElementById('procVertK'),
+  procVertR: document.getElementById('procVertR'),
+  procTwistC: document.getElementById('procTwistC'),
+  processSaveBtn: document.getElementById('processSaveBtn'),
+  processResetBtn: document.getElementById('processResetBtn'),
+  processRefreshBtn: document.getElementById('processRefreshBtn'),
+  processTableBody: document.getElementById('processTableBody'),
+  processEmpty: document.getElementById('processEmpty'),
 
   // 加载遮罩
   loadingOverlay: document.getElementById('loadingOverlay'),

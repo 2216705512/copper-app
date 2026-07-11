@@ -153,6 +153,18 @@ body {
     margin-top:8px; font-size:11px; color: var(--text-muted);
 }
 
+/* 工艺参数只读样式 */
+.pm-unfold-grid input[type=number]:read-only {
+    background: var(--bg); color: var(--text-muted); cursor: default;
+}
+.pm-unfold-grid input[type=number]:read-only:focus { border-color: var(--border); }
+
+/* 工艺管理分组行 */
+.process-group-row td {
+    background: var(--bg); font-size:12px; color: var(--text-secondary);
+    padding:6px 8px; border-bottom:1px solid var(--border);
+}
+
 
 /* 工具下拉菜单 — 按钮菜单项 */
 .project-menu button.pm-item {

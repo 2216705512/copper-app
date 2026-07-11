@@ -24,7 +24,7 @@
 // ============================================================
 
 const DB_NAME = 'cad-projects';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = 'projects';
 
 // ============================================================
@@ -35,9 +35,16 @@ function openDb() {
         const req = indexedDB.open(DB_NAME, DB_VERSION);
         req.onupgradeneeded = (e) => {
             const db = e.target.result;
-            if (!db.objectStoreNames.contains(STORE)) {
-                const store = db.createObjectStore(STORE, { keyPath: 'id' });
+            // v1: projects store
+            if (!db.objectStoreNames.contains('projects')) {
+                const store = db.createObjectStore('projects', { keyPath: 'id' });
                 store.createIndex('updatedAt', 'updatedAt', { unique: false });
+            }
+            // v2: processes store (工艺参数库)
+            if (!db.objectStoreNames.contains('processes')) {
+                const pstore = db.createObjectStore('processes', { keyPath: 'id' });
+                pstore.createIndex('material', 'material', { unique: false });
+                pstore.createIndex('updatedAt', 'updatedAt', { unique: false });
             }
         };
         req.onsuccess = () => resolve(req.result);

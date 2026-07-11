@@ -16,6 +16,7 @@ import './engine/unfold.js';
 import './engine/compare.js';
 import './tool/measure.js';
 import './tool/project.js';
+import './tool/process-menu.js';
 import './tool/tool-menu.js';
 import './tool/view-menu.js';
 import './engine/lap-wire.js';

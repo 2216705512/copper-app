@@ -171,24 +171,8 @@ function resetUnfoldParamsUI() {
   if (dom.vertK) dom.vertK.value = -1;
   if (dom.vertR) dom.vertR.value = -1;
   if (dom.twistC) dom.twistC.value = 1.0;
+  if (dom.pmProcessName) dom.pmProcessName.textContent = '(默认)';
 }
-
-// 监听输入框变化 → 写入当前工程内存（无工程时忽略）
-function handleUnfoldParamChange() {
-  const proj = projectModel.getCurrentProject();
-  if (!proj) return;
-  const params = {
-    flatK: parseFloat(dom.flatK?.value),
-    flatR: parseFloat(dom.flatR?.value),
-    vertK: parseFloat(dom.vertK?.value),
-    vertR: parseFloat(dom.vertR?.value),
-    twistC: parseFloat(dom.twistC?.value),
-  };
-  projectModel.setUnfoldParams(proj.id, params);
-}
-[dom.flatK, dom.flatR, dom.vertK, dom.vertR, dom.twistC].forEach((el) => {
-  if (el) el.addEventListener('change', handleUnfoldParamChange);
-});
 
 projectModel.events.onProjectOpened = (proj) => {
   renderProjectScene(proj, { keepClassify: true });
