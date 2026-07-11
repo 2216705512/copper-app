@@ -1,0 +1,43 @@
+# ============================================================
+# .gitignore - 白名单策略: 只提交运行所需文件
+# ============================================================
+
+# 默认排除一切
+*
+
+# 允许 git 元数据
+!.gitignore
+!.gitattributes
+
+# === copper-app 应用 ===
+!copper-app/
+!copper-app/**
+
+# 排除 node_modules 和部署脚本 (在允许 copper-app 后再排除)
+copper-app/node_modules/
+copper-app/_deploy*.py
+
+# === chili3d: 只保留 packages/wasm/lib/ ===
+!chili3d/
+!chili3d/packages/
+!chili3d/packages/wasm/
+!chili3d/packages/wasm/lib/
+!chili3d/packages/wasm/lib/**
+
+# === CuPlateUnfolder: 只保留 deploy/ ===
+!CuPlateUnfolder/
+!CuPlateUnfolder/deploy/
+!CuPlateUnfolder/deploy/**
+
+# 排除 deploy 下的 .git (已删除, 保险起见)
+CuPlateUnfolder/deploy/.git/
+
+# === 根目录图片 ===
+!CopperBar.png
+
+# === 临时文件 (即使在允许目录中也不提交) ===
+*.log
+*.tmp
+__pycache__/
+.DS_Store
+Thumbs.db

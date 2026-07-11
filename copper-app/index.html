@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>铜排加工 — STEP 展开与分类</title>
+<link rel="stylesheet" href="./styles/main.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- 顶部工具栏 -->
+<div class="toolbar">
+  <span class="app-label">铜排加工软件</span>
+  <!-- 工程下拉菜单 -->
+  <div class="project-dropdown" id="projectDropdown">
+    <button id="projectMenuBtn">📁 工程 <span class="caret">▾</span></button>
+    <div class="project-menu" id="projectMenu">
+      <div class="pm-header">当前: <span id="pmCurrentName">未打开</span></div>
+      <div class="pm-item" id="pmNew">＋ 新建工程…</div>
+      <div class="pm-item" id="pmOpen">📂 打开工程…</div>
+      <div class="pm-item" id="pmSave">💾 保存工程</div>
+      <div class="pm-sep"></div>
+      <div class="pm-item" id="pmManage">⚙ 工程管理…</div>
+      <div class="pm-sep"></div>
+      <div class="pm-item" id="pmAddAsm">＋ 添加装配体…</div>
+      <div class="pm-item" id="pmLoadLocal">📥 加载本地工程文件…</div>
+      <div class="pm-item disabled" id="pmClose">✕ 关闭工程</div>
+    </div>
+  </div>
+  <!-- 工程内添加装配体的隐藏文件输入 -->
+  <!-- 工具下拉菜单 -->
+  <div class="project-dropdown" id="toolDropdown">
+    <button id="toolMenuBtn">🔧 工具 <span class="caret">▾</span></button>
+    <div class="project-menu" id="toolMenu">
+      <button class="pm-item" id="unfoldBtn" disabled>📐 展开选中零件</button>
+      <button class="pm-item" id="batchUnfoldBtn" disabled style="display:none;">📦 展开全部条料加工零件</button>
+      <div class="pm-sep"></div>
+      <button class="pm-item" id="backCompareBtn" style="display:none;">🔍 返回对比</button>
+      <button class="pm-item" id="measureBtn" disabled>📏 测距</button>
+      <button class="pm-item" id="lapWireBtn" disabled>🔌 搭接检测</button>
+    </div>
+  </div>
+  <!-- 视图下拉菜单 -->
+  <div class="project-dropdown" id="viewDropdown">
+    <button id="viewMenuBtn">👁 视图 <span class="caret">▾</span></button>
+    <div class="project-menu" id="viewMenu">
+      <button class="pm-item" id="classifyBtn" disabled>🏷 CAM视图</button>
+      <button class="pm-item" id="restoreBtn" disabled style="display:none;">↩ 恢复模型</button>
+    </div>
+  </div>
+  <!-- 工程内添加装配体的隐藏文件输入 -->
+  <input type="file" id="assemblyFileInput" accept=".step,.stp" hidden multiple>
+  <!-- 加载本地工程文件 (.occf) 的隐藏文件输入 -->
+  <input type="file" id="loadClassifyInput" accept=".occf" hidden>
+</div>
+
+<!-- 左侧模型树 -->
+<div class="tree-panel">
+  <h3>模型结构</h3>
+  <div id="treeContent">
+    <div class="empty-hint">加载模型后显示</div>
+  </div>
+  <div class="tree-resizer" id="treeResizer"></div>
+</div>
+
+<!-- 3D 画布 -->
+<canvas id="canvas3d"></canvas>
+
+<!-- 装配体分页标签栏 (位于 3D 画布左下角) -->
+<div class="asm-tabs" id="asmTabs"></div>
+
+<!-- 右侧属性面板 (原渲染管线面板) -->
+<div class="pipeline-panel" id="propPanel">
+  <h2 id="propTitle">模型总览</h2>
+  <div id="propContent">
+    <div class="empty-hint">加载模型后显示总览</div>
+  </div>
+</div>
+
+<!-- 分屏对比视图 (默认隐藏) -->
+<div class="compare-overlay hidden" id="compareOverlay">
+  <div class="compare-toolbar">
+    <span class="compare-title">🔍 分屏对比视图</span>
+    <label class="compare-sync-label">
+      <input type="checkbox" id="compareSyncToggle"> 同步视角
+    </label>
+    <button id="compareCloseBtn" class="compare-close-btn">✕ 关闭对比</button>
+  </div>
+  <div class="compare-split">
+    <div class="compare-pane">
+      <div class="compare-pane-title">原始模型 (展开前)</div>
+      <canvas id="compareCanvasOriginal"></canvas>
+    </div>
+    <div class="compare-pane">
+      <div class="compare-pane-title">展开模型 (展开后 · 孔按直径着色)</div>
+      <canvas id="compareCanvasUnfolded"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- 工程管理弹窗 -->
+<div class="project-modal hidden" id="projectModal">
+  <div class="pm-box">
+    <div class="pm-titlebar">
+      <span>工程管理</span>
+      <button class="pm-close" id="pmModalClose">✕</button>
+    </div>
+    <div class="pm-body">
+      <div class="pm-toolbar">
+        <input type="text" id="pmNewName" placeholder="新工程名称...">
+        <button id="pmCreateBtn">＋ 新建</button>
+        <button id="pmRefreshBtn">↻ 刷新</button>
+      </div>
+      <div class="pm-unfold-params" id="pmUnfoldParams">
+        <div class="pm-section-title">工艺参数 (展开系数)</div>
+        <div class="pm-unfold-grid">
+          <label title="平面K系数">平面 K</label>
+          <input type="number" id="flatK" value="-1" step="0.01">
+          <label title="弯曲半径">弯曲 R</label>
+          <input type="number" id="flatR" value="-1" step="0.01">
+          <label title="垂直K">垂直 K</label>
+          <input type="number" id="vertK" value="-1" step="0.01">
+          <label title="垂直R">垂直 R</label>
+          <input type="number" id="vertR" value="-1" step="0.01">
+          <label title="扭转系数">扭转系数</label>
+          <input type="number" id="twistC" value="1.0" step="0.01">
+        </div>
+        <div class="pm-unfold-hint">系数随工程保存；未打开工程时仅作临时输入。</div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>大小</th>
+            <th>更新时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="pmTableBody"></tbody>
+      </table>
+      <div class="pm-empty" id="pmEmpty">暂无工程，输入名称后点"新建"</div>
+    </div>
+  </div>
+</div>
+
+<!-- 加载遮罩 -->
+<div class="loading-overlay hidden" id="loadingOverlay">
+  <div class="spinner"></div>
+  <p id="loadingText">解析中...</p>
+</div>
+
+<!-- 底部信息面板 -->
+<div class="status-panel" id="statusPanel">
+  <span id="status">WASM 加载中...</span>
+</div>
+
+<!-- 全局错误捕获 -->
+<script>
+  window.addEventListener('error', e => {
+    const s = document.getElementById('status');
+    if (s) { s.textContent = 'JS 错误: ' + e.message; s.style.color = '#ef4444'; }
+  }, { once: true });
+</script>
+
+<script>
+  setTimeout(() => {
+    const s = document.getElementById('status');
+    if (s && s.textContent === 'WASM 加载中...') {
+      s.textContent = '模块加载失败 — 请打开浏览器控制台查看错误 (F12)';
+      s.style.color = '#ef4444';
+    }
+  }, 5000);
+</script>
+
+<!-- 应用入口 (ES Module) -->
+<script type="module" src="./src/main.js"></script>
+
+</body>
+</html>

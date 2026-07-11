@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>OCAF 工程功能测试（纯 JS 方案）</title>
+<style>
+  body { font-family: monospace; padding: 20px; background: #1e1e1e; color: #d4d4d4; }
+  h1 { color: #4fc3f7; border-bottom: 1px solid #444; padding-bottom: 8px; }
+  .log { white-space: pre-wrap; font-size: 12px; line-height: 1.6; }
+  .pass { color: #10b981; }
+  .fail { color: #ef4444; font-weight: bold; }
+  .info { color: #6b7280; }
+  .step { color: #fbbf24; font-weight: bold; margin-top: 8px; display: block; }
+  .summary { margin-top: 20px; padding: 12px; border: 1px solid #444; border-radius: 4px; background: #2d2d2d; }
+  button { padding: 6px 14px; background: #4fc3f7; color: #000; border: none; border-radius: 4px; cursor: pointer; font-family: monospace; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<h1>OCAF 工程功能测试（纯 JS 方案）</h1>
+<div>
+  <button id="runBtn">▶ 运行测试</button>
+  <span id="status" style="margin-left:12px;color:#fbbf24">就绪</span>
+</div>
+<div class="log" id="log"></div>
+<div class="summary" id="summary" style="display:none"></div>
+
+<script type="module">
+  import { OcafDocument } from './src/ocaf/ocaf-document.js';
+  import * as projectModel from './src/ocaf/project-model.js';
+
+  const logEl = document.getElementById('log');
+  const statusEl = document.getElementById('status');
+  const runBtn = document.getElementById('runBtn');
+  const summaryEl = document.getElementById('summary');
+
+  const results = [];
+
+  function log(msg, cls) {
+    const span = document.createElement('div');
+    span.className = cls || '';
+    span.textContent = msg;
+    logEl.appendChild(span);
+  }
+  function step(name) { log('\n▶ ' + name, 'step'); }
+  function pass(msg) { log('  ✓ ' + msg, 'pass'); results.push({name: msg, pass: true}); }
+  function fail(msg, err) {
+    log('  ✗ ' + msg + (err ? ' — ' + (err.message || err) : ''), 'fail');
+    results.push({name: msg, pass: false, err});
+  }
+  function info(msg) { log('  · ' + msg, 'info'); }
+  function assert(cond, msg) {
+    if (cond) pass(msg); else fail(msg);
+  }
+
+  // 构造一个最小的 STEP 字节流（用于测试，不需要真实几何）
+  function makeFakeStepBytes(content) {
+    return new TextEncoder().encode(content);
+  }
+
+  async function runTests() {
+    runBtn.disabled = true;
+    logEl.innerHTML = '';
+    results.length = 0;
+    statusEl.textContent = '测试运行中...';
+    statusEl.style.color = '#fbbf24';
+
+    try {
+      // ========================================================
+      // 测试 1: 空 OcafDocument save/load 往返
+      // ========================================================
+      step('测试 1: 空 OcafDocument save/load 往返');
+      const doc1 = new OcafDocument();
+      assert(doc1 instanceof OcafDocument, '新建 OcafDocument 成功');
+
+      const bytes1 = doc1.save();
+      assert(bytes1.byteLength > 0, `save() 返回非空字节 (size=${bytes1.byteLength})`);
+
+      const doc1b = OcafDocument.load(bytes1);
+      assert(doc1b !== null, 'load(bytes) 成功');
+
+      const list1 = doc1b.listAssemblies();
+      assert(Array.isArray(list1) && list1.length === 0, `空文档 listAssemblies() = [] (实际 ${list1.length})`);
+
+      pass('空文档往返完成');
+
+      // ========================================================
+      // 测试 2: 添加装配体 + save/load 往返
+      // ========================================================
+      step('测试 2: 添加装配体 + save/load 往返');
+      const doc2 = new OcafDocument();
+      const stepA = makeFakeStepBytes('ISO-10303-21...Assembly A...');
+      const stepB = makeFakeStepBytes('ISO-10303-21...Assembly B...');
+
+      const tagA = doc2.addAssemblyFromStep(stepA, '装配体A');
+      assert(tagA === 0, `第一个装配体 tag=0 (实际 ${tagA})`);
+
+      const tagB = doc2.addAssemblyFromStep(stepB, '装配体B');
+      assert(tagB === 1, `第二个装配体 tag=1 (实际 ${tagB})`);
+
+      const list2 = doc2.listAssemblies();
+      assert(list2.length === 2, `listAssemblies().length === 2 (实际 ${list2.length})`);
+      assert(list2[0].name === '装配体A', `装配体A 名称正确`);
+      assert(list2[1].name === '装配体B', `装配体B 名称正确`);
+
+      // save → load 验证往返
+      const bytes2 = doc2.save();
+      const doc2b = OcafDocument.load(bytes2);
+      assert(doc2b !== null, 'save → load 成功');
+      const list2b = doc2b.listAssemblies();
+      assert(list2b.length === 2, `load 后装配体数仍为 2`);
+      assert(list2b[0].name === '装配体A', `load 后装配体A 名称保留`);
+      assert(list2b[1].name === '装配体B', `load 后装配体B 名称保留`);
+
+      // 验证 STEP 字节往返
+      const stepA_loaded = doc2b.getAssemblyBytes(0);
+      assert(stepA_loaded.byteLength === stepA.byteLength, `装配体A STEP 字节大小往返一致`);
+
+      pass('多装配体 save/load 往返完成');
+
+      // ========================================================
+      // 测试 3: 移除装配体
+      // ========================================================
+      step('测试 3: 移除装配体');
+      const doc3 = new OcafDocument();
+      doc3.addAssemblyFromStep(makeFakeStepBytes('A'), 'A');
+      doc3.addAssemblyFromStep(makeFakeStepBytes('B'), 'B');
+      doc3.addAssemblyFromStep(makeFakeStepBytes('C'), 'C');
+      assert(doc3.listAssemblies().length === 3, `3 个装配体`);
+
+      const removed = doc3.removeAssembly(1);  // 移除中间的 B
+      assert(removed === true, `removeAssembly(1) 返回 true`);
+      assert(doc3.listAssemblies().length === 2, `移除后剩 2 个`);
+      assert(doc3.listAssemblies()[0].name === 'A', `剩余第一个是 A`);
+      assert(doc3.listAssemblies()[1].name === 'C', `剩余第二个是 C`);
+
+      pass('移除装配体完成');
+
+      // ========================================================
+      // 测试 4: 工程创建 + IndexedDB 持久化（需 WASM 初始化）
+      // ========================================================
+      step('测试 4: 工程创建 + IndexedDB 持久化');
+      try {
+        // 先清理同名工程
+        const existing = await projectModel.listProjects();
+        for (const p of existing.filter(x => x.name === '测试工程_A')) {
+          await projectModel.deleteProject(p.id);
+        }
+
+        const proj = await projectModel.createProject('测试工程_A');
+        assert(proj.name === '测试工程_A', `工程名正确: ${proj.name}`);
+        assert(proj.assemblies.size === 0, `新建工程装配体数为 0`);
+        assert(!!projectModel.getCurrentProject(), 'currentProject 已设置');
+
+        // 列表应包含新建工程
+        const list = await projectModel.listProjects();
+        const found = list.find(p => p.id === proj.id);
+        assert(!!found, `IndexedDB 列表中找到新工程 (size=${found?.size}B)`);
+
+        // 关闭 + 重新打开
+        projectModel.closeProject(proj.id);
+        assert(!projectModel.getCurrentProject(), '关闭后 currentProject = null');
+
+        const reopened = await projectModel.openProject(proj.id);
+        assert(reopened.name === '测试工程_A', `重新打开后名称正确: ${reopened.name}`);
+        assert(reopened.assemblies.size === 0, `重新打开后装配体数 0`);
+
+        // 删除
+        await projectModel.deleteProject(reopened.id);
+        const listAfter = await projectModel.listProjects();
+        const stillThere = listAfter.find(p => p.id === reopened.id);
+        assert(!stillThere, '删除后列表中不再包含该工程');
+
+        pass('工程 IndexedDB 往返完成');
+      } catch (e) {
+        fail('工程 IndexedDB 往返', e);
+      }
+
+      // ========================================================
+      // 汇总
+      // ========================================================
+      const total = results.length;
+      const passed = results.filter(r => r.pass).length;
+      const failed = total - passed;
+      summaryEl.style.display = 'block';
+      summaryEl.innerHTML = `<strong>汇总: ${passed}/${total} 通过</strong>` +
+        (failed > 0 ? `<span style="color:#ef4444"> — ${failed} 项失败</span>` : ' — 全部通过 ✅');
+      statusEl.textContent = failed === 0 ? '✅ 全部通过' : `❌ ${failed} 项失败`;
+      statusEl.style.color = failed === 0 ? '#10b981' : '#ef4444';
+
+    } catch (err) {
+      log('\n⚠ 测试中断: ' + (err.stack || err.message || err), 'fail');
+      statusEl.textContent = '❌ 测试中断';
+      statusEl.style.color = '#ef4444';
+    } finally {
+      runBtn.disabled = false;
+    }
+  }
+
+  runBtn.onclick = runTests;
+  // 自动运行
+  runTests();
+</script>
+</body>
+</html>
