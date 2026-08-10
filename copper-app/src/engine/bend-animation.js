@@ -503,19 +503,15 @@ export async function enterBendAnimationMode(nodeId) {
     scene.add(axes);
 
     // ── 折弯机可视化 ──
-    // 取所有折弯角度的绝对值平均作为V形槽开口角 (铜排最常见90°)
-    const avgBendDeg = bends.length > 0
-      ? bends.reduce((s, b) => s + Math.abs(b.angle * 180 / Math.PI), 0) / bends.length
-      : 90;
-    // 下模和刀具固定位置, 工件平移使折弯线对准
+    // V形槽和刀具开口角固定90° (折弯机标准, 折弯角度由压入深度控制)
     const dieCenterX = L / 2;
-    const dieGroup = createDieGroup(L, W, T, avgBendDeg);
+    const dieGroup = createDieGroup(L, W, T, 90);
     dieGroup.position.x = dieCenterX;
     dieGroup.position.z = T / 2;  // V形口贴合零件下表面
     scene.add(dieGroup);
 
     // 上模/折弯刀具
-    const punchGroup = createPunchTool(W, T, bends[0]?.innerRadius || 1.0, avgBendDeg);
+    const punchGroup = createPunchTool(W, T, bends[0]?.innerRadius || 1.0, 90);
     punchGroup.position.x = dieCenterX;
     punchGroup.position.y = 0;  // 内部组件已在 Y=W/2
     scene.add(punchGroup);
