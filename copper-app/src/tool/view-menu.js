@@ -1,17 +1,4 @@
 // ============================================================
-// view-menu.js — 视图下拉菜单 切换与关闭
+// view-menu.js — 工具栏已平铺化, 下拉菜单逻辑已移除
+// (CAM视图/恢复模型按钮事件绑定在 classify.js 中)
 // ============================================================
-import { dom } from '../app/dom.js';
-
-// 下拉切换
-dom.viewMenuBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  dom.projectMenu.classList.remove('open');
-  dom.toolMenu.classList.remove('open');
-  dom.viewMenu.classList.toggle('open');
-});
-
-// 点击菜单项后关闭下拉
-dom.viewMenu.addEventListener('click', () => {
-  dom.viewMenu.classList.remove('open');
-});

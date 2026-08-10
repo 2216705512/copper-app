@@ -3,7 +3,7 @@
 // ============================================================
 // 职责：
 //   1. 工艺参数库的增删改查 UI
-//   2. 工程管理中"挂载工艺"到工程的功能
+//   2. 工程管理中"挂载工艺"到工程的功能 (dropdown + 详情按钮)
 //   3. 工艺参数按材料分组展示
 // ============================================================
 
@@ -13,6 +13,9 @@ import * as projectModel from '../ocaf/project-model.js';
 
 // 当前编辑中的工艺 ID (null=新建)
 let editingId = null;
+
+// 缓存所有工艺列表 (供 dropdown 与详情按钮使用)
+let processListCache = [];
 
 // ============================================================
 // 打开/关闭弹窗
@@ -33,16 +36,19 @@ export function closeProcessModal() {
 async function refreshProcessList() {
     try {
         const list = await processStore.listAll();
+        processListCache = Array.isArray(list) ? list : [];
         dom.processTableBody.innerHTML = '';
-        if (list.length === 0) {
+        if (processListCache.length === 0) {
             dom.processEmpty.style.display = 'block';
+            // 同步刷新工程管理弹窗 dropdown
+            refreshProcessSelect();
             return;
         }
         dom.processEmpty.style.display = 'none';
 
         // 按材料分组
         const grouped = {};
-        for (const p of list) {
+        for (const p of processListCache) {
             const mat = p.material || '其他';
             if (!grouped[mat]) grouped[mat] = [];
             grouped[mat].push(p);
@@ -72,10 +78,51 @@ async function refreshProcessList() {
                 dom.processTableBody.appendChild(tr);
             }
         }
+
+        // 同步刷新工程管理弹窗 dropdown
+        refreshProcessSelect();
     } catch (e) {
         dom.processEmpty.textContent = '加载失败: ' + e.message;
         dom.processEmpty.style.display = 'block';
     }
+}
+
+// ============================================================
+// 刷新工程管理弹窗中的工艺 dropdown
+// 保留当前工程的挂载选中；返回 Promise 以便外部等待
+// ============================================================
+export async function refreshProcessSelect() {
+    const sel = dom.pmProcessSelect;
+    if (!sel) return;
+    // 取当前工程挂载的工艺 ID
+    const proj = projectModel.getCurrentProject();
+    const currentProcessId = proj?.processId || '';
+    // 取最新列表
+    let list = processListCache;
+    if (!list || list.length === 0) {
+        try { list = await processStore.listAll(); processListCache = list; } catch (e) { list = []; }
+    }
+    // 重建选项
+    sel.innerHTML = '';
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = '(默认 -1 -1 -1 -1 1.0)';
+    sel.appendChild(defaultOpt);
+    // 按材料分组排序
+    const sorted = [...list].sort((a, b) => {
+        const ma = a.material || '其他';
+        const mb = b.material || '其他';
+        if (ma !== mb) return ma.localeCompare(mb, 'zh-CN');
+        return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+    });
+    for (const p of sorted) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `[${p.material || '其他'}] ${p.name}`;
+        sel.appendChild(opt);
+    }
+    // 选中当前工程挂载的工艺
+    sel.value = currentProcessId;
 }
 
 // ============================================================
@@ -93,7 +140,7 @@ function resetEditForm() {
     dom.processSaveBtn.textContent = '＋ 新建';
 }
 
-function loadToEditForm(record) {
+export function loadToEditForm(record) {
     editingId = record.id;
     dom.processName.value = record.name;
     dom.processMaterial.value = record.material || '紫铜';
@@ -103,6 +150,11 @@ function loadToEditForm(record) {
     dom.procVertR.value = record.vertR;
     dom.procTwistC.value = record.twistC;
     dom.processSaveBtn.textContent = '💾 保存修改';
+}
+
+/** 获取工艺列表缓存 (供 Explorer 等外部模块使用) */
+export function getProcessListCache() {
+    return processListCache;
 }
 
 // ============================================================
@@ -133,7 +185,7 @@ async function saveProcess() {
 }
 
 // ============================================================
-// 挂载工艺到当前工程
+// 挂载工艺到当前工程 (从工艺管理弹窗的"挂载到工程"按钮触发)
 // ============================================================
 async function applyProcessToProject(id) {
     const proj = projectModel.getCurrentProject();
@@ -150,23 +202,96 @@ async function applyProcessToProject(id) {
         vertR: record.vertR,
         twistC: record.twistC,
     };
-    projectModel.setUnfoldParams(proj.id, params);
-    // 同步到 UI 输入框
-    if (dom.flatK) dom.flatK.value = params.flatK;
-    if (dom.flatR) dom.flatR.value = params.flatR;
-    if (dom.vertK) dom.vertK.value = params.vertK;
-    if (dom.vertR) dom.vertR.value = params.vertR;
-    if (dom.twistC) dom.twistC.value = params.twistC;
-    if (dom.pmProcessName) dom.pmProcessName.textContent = `(${record.name})`;
-    dom.status.textContent = `✓ 工艺 "${record.name}" 已挂载到工程: ${proj.name}`;
+    projectModel.setUnfoldParams(proj.id, params, {
+        processId: record.id,
+        processName: record.name,
+    });
+    // 同步工程管理 dropdown 选中
+    if (dom.pmProcessSelect) dom.pmProcessSelect.value = record.id;
+    dom.status.textContent = `✓ 工艺 "${record.name}" 已挂载到工程: ${proj.name} — 已自动保存`;
     dom.status.style.color = '#10b981';
+    // ★ 自动保存: 工艺挂载后持久化 + 刷新 Explorer
+    try {
+        const { autoSaveCurrentProject } = await import('./project.js');
+        await autoSaveCurrentProject();
+        const { refreshExplorer } = await import('./explorer.js');
+        refreshExplorer();
+    } catch (e) { console.warn('[applyProcess] 自动保存失败:', e); }
+}
+
+// ============================================================
+// 通过工程管理 dropdown 切换工艺挂载
+// ============================================================
+async function onProcessSelectChange() {
+    const sel = dom.pmProcessSelect;
+    if (!sel) return;
+    const id = sel.value;
+    const proj = projectModel.getCurrentProject();
+    if (!proj) {
+        // 没有打开工程时，dropdown 仅做展示
+        return;
+    }
+    if (!id) {
+        // 选择"默认"
+        projectModel.setUnfoldParams(proj.id, {
+            flatK: -1, flatR: -1, vertK: -1, vertR: -1, twistC: 1.0,
+        }, { processId: '', processName: '' });
+        dom.status.textContent = `✓ 工程已恢复为默认工艺参数: ${proj.name} — 已自动保存`;
+        dom.status.style.color = '#10b981';
+        // ★ 自动保存: 恢复默认工艺后持久化 + 刷新 Explorer
+        try {
+            const { autoSaveCurrentProject } = await import('./project.js');
+            await autoSaveCurrentProject();
+            const { refreshExplorer } = await import('./explorer.js');
+            refreshExplorer();
+        } catch (e) { console.warn('[onProcessSelectChange:default] 自动保存失败:', e); }
+        return;
+    }
+    const record = await processStore.get(id);
+    if (!record) { alert('工艺参数不存在'); return; }
+    const params = {
+        flatK: record.flatK,
+        flatR: record.flatR,
+        vertK: record.vertK,
+        vertR: record.vertR,
+        twistC: record.twistC,
+    };
+    projectModel.setUnfoldParams(proj.id, params, {
+        processId: record.id,
+        processName: record.name,
+    });
+    dom.status.textContent = `✓ 工艺 "${record.name}" 已挂载到工程: ${proj.name} — 已自动保存`;
+    dom.status.style.color = '#10b981';
+    // ★ 自动保存: dropdown 切换工艺后持久化 + 刷新 Explorer
+    try {
+        const { autoSaveCurrentProject } = await import('./project.js');
+        await autoSaveCurrentProject();
+        const { refreshExplorer } = await import('./explorer.js');
+        refreshExplorer();
+    } catch (e) { console.warn('[onProcessSelectChange] 自动保存失败:', e); }
+}
+
+// ============================================================
+// 详情按钮: 跳转到工艺管理弹窗并定位到当前挂载的工艺
+// ============================================================
+function onProcessDetailClick() {
+    const proj = projectModel.getCurrentProject();
+    const targetId = proj?.processId || '';
+    // 打开工艺管理弹窗
+    openProcessModal();
+    // 若有挂载工艺，定位到编辑表单
+    if (targetId) {
+        const rec = processListCache.find((p) => p.id === targetId);
+        if (rec) {
+            loadToEditForm(rec);
+        }
+    }
 }
 
 // ============================================================
 // 事件绑定
 // ============================================================
 dom.pmProcess.addEventListener('click', () => {
-    dom.projectMenu.classList.remove('open');
     openProcessModal();
 });
 
@@ -178,6 +303,16 @@ dom.processModal.addEventListener('click', (e) => {
 dom.processSaveBtn.addEventListener('click', saveProcess);
 dom.processResetBtn.addEventListener('click', resetEditForm);
 dom.processRefreshBtn.addEventListener('click', refreshProcessList);
+
+// 工程管理弹窗中工艺 dropdown: 切换挂载工艺
+if (dom.pmProcessSelect) {
+    dom.pmProcessSelect.addEventListener('change', onProcessSelectChange);
+}
+
+// 工程管理弹窗中"详情"按钮: 打开工艺管理弹窗
+if (dom.pmProcessDetailBtn) {
+    dom.pmProcessDetailBtn.addEventListener('click', onProcessDetailClick);
+}
 
 dom.processTableBody.addEventListener('click', async (e) => {
     const t = e.target;

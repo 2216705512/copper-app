@@ -37,11 +37,23 @@ export class FaceMeshData {
         this.normal = normal;      // Float32Array - 法线     [nx,ny,nz, nx,ny,nz, ...]
         this.uv = uv;              // Float32Array - UV坐标   [u,v, u,v, ...]
         this.index = index;        // Uint32Array  - 三角面索引 [i0,i1,i2, ...]
-        this.group = group;        // Array        - 面分组信息
+        this.group = group;        // Array        - 面分组信息 [start0,count0, start1,count1, ...]
     }
 
     get triangleCount() {
         return this.index ? this.index.length / 3 : 0;
+    }
+
+    /**
+     * 获取某个面在 index 数组中的三角形范围 (用于高亮)
+     * @param {number} faceIdx - face 在 group 中的索引
+     * @returns {{start: number, count: number} | null}
+     */
+    getFaceRange(faceIdx) {
+        if (!this.group) return null;
+        const i = faceIdx * 2;
+        if (i + 1 >= this.group.length) return null;
+        return { start: this.group[i], count: this.group[i + 1] };
     }
 }
 
@@ -138,8 +150,8 @@ export function meshShape(shape, deflection = 0.1) {
     // ④ 释放 WASM 内存
     occMesher.delete();
     faceData.delete();
-    edgeData.delete();
     meshData.delete();
+    edgeData.delete();
 
     return new MeshData(faces, edges);
 }

@@ -16,6 +16,94 @@ const VERSION = 3;
 const OCAF_MAGIC_PREFIX = 'OCAFJS\x00';  // 新工程格式前缀 (7B), 第8字节为版本号
 
 // ============================================================
+// 加载工程选择对话框: 覆盖当前工程 or 新建工程
+// 返回: { mode: 'overwrite' } | { mode: 'new', name: string } | null(取消)
+// ============================================================
+function showLoadProjectChoice(currentProjectName) {
+  return new Promise((resolve) => {
+    const defaultNewName = 'TongGongFang_' + Date.now();
+
+    const overlay = document.createElement('div');
+    overlay.style.cssText = `
+      position:fixed; inset:0; background:rgba(0,0,0,0.5);
+      z-index:9999; display:flex; align-items:center; justify-content:center;
+    `;
+    const dlg = document.createElement('div');
+    dlg.style.cssText = `
+      background:var(--bg-card); border:1px solid var(--border);
+      border-radius:8px; padding:24px; width:420px; max-width:90vw;
+      box-shadow:0 8px 24px rgba(0,0,0,0.3); font-family:inherit;
+    `;
+
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:16px; font-weight:600; margin-bottom:8px;';
+    title.textContent = '加载工程文件';
+    dlg.appendChild(title);
+
+    const desc = document.createElement('div');
+    desc.style.cssText = 'font-size:13px; color:var(--text-secondary); margin-bottom:16px;';
+    desc.textContent = `当前已打开工程「${currentProjectName}」，请选择加载方式：`;
+    dlg.appendChild(desc);
+
+    // 选项1: 覆盖当前工程
+    const opt1 = document.createElement('div');
+    opt1.style.cssText = `
+      padding:12px; border:1px solid var(--border); border-radius:6px;
+      margin-bottom:8px; cursor:pointer; transition:all 0.12s;
+    `;
+    opt1.innerHTML = `
+      <div style="font-size:13px; font-weight:600; color:var(--text);">🔄 覆盖当前工程</div>
+      <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">关闭「${currentProjectName}」并用同名工程加载新数据</div>
+    `;
+    opt1.onmouseenter = () => { opt1.style.borderColor = 'var(--accent)'; opt1.style.background = 'var(--bg-hover)'; };
+    opt1.onmouseleave = () => { opt1.style.borderColor = 'var(--border)'; opt1.style.background = ''; };
+    opt1.onclick = () => { overlay.remove(); resolve({ mode: 'overwrite' }); };
+
+    // 选项2: 新建工程
+    const opt2 = document.createElement('div');
+    opt2.style.cssText = `
+      padding:12px; border:1px solid var(--border); border-radius:6px;
+      margin-bottom:16px; cursor:pointer; transition:all 0.12s;
+    `;
+    opt2.innerHTML = `
+      <div style="font-size:13px; font-weight:600; color:var(--text);">📝 新建工程</div>
+      <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">创建新工程「${defaultNewName}」并加载新数据</div>
+    `;
+    opt2.onmouseenter = () => { opt2.style.borderColor = 'var(--accent)'; opt2.style.background = 'var(--bg-hover)'; };
+    opt2.onmouseleave = () => { opt2.style.borderColor = 'var(--border)'; opt2.style.background = ''; };
+    opt2.onclick = () => { overlay.remove(); resolve({ mode: 'new', name: defaultNewName }); };
+
+    dlg.appendChild(opt1);
+    dlg.appendChild(opt2);
+
+    // 取消按钮
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = '取消';
+    cancelBtn.style.cssText = `
+      padding:6px 16px; border:1px solid var(--border);
+      background:var(--bg-card); color:var(--text);
+      border-radius:4px; cursor:pointer; font-family:inherit; font-size:13px;
+      display:block; margin:0 auto;
+    `;
+    cancelBtn.onclick = () => { overlay.remove(); resolve(null); };
+    dlg.appendChild(cancelBtn);
+
+    overlay.appendChild(dlg);
+    document.body.appendChild(overlay);
+
+    // ESC 取消
+    const escHandler = (e) => {
+      if (e.key === 'Escape') {
+        overlay.remove();
+        document.removeEventListener('keydown', escHandler);
+        resolve(null);
+      }
+    };
+    document.addEventListener('keydown', escHandler);
+  });
+}
+
+// ============================================================
 // 加载 .occf (兼容 v1/v2/v3)
 // ============================================================
 export async function loadClassificationFile(file) {
@@ -205,32 +293,50 @@ async function _loadOcafProjectFormat(buf, file) {
 
     const fileName = (file?.name || 'imported-project').replace(/\.occf$/i, '');
 
-    // 关闭当前工程 (若有)
+    // 询问用户: 覆盖当前工程 or 新建工程
     const cur = projectModel.getCurrentProject();
-    if (cur) { projectModel.closeProject(cur.id); }
-
-    // 创建新工程并批量导入装配体
-    const proj = await projectModel.createProject(fileName);
-    for (const asm of doc.assemblies) {
-      proj.doc.addAssemblyFromStep(asm.stepBytes, asm.name);
+    let projectName;
+    if (cur) {
+      const choice = await showLoadProjectChoice(cur.name);
+      if (!choice) { dom.loadingOverlay.classList.add('hidden'); return; }
+      projectModel.closeProject(cur.id);
+      projectName = (choice.mode === 'overwrite') ? cur.name : choice.name;
+    } else {
+      projectName = fileName;
     }
 
-    // 构建所有装配体的 AppNode 树并填充 proj.assemblies
-    const { buildAssemblyAppNodes } = await import('../ocaf/assembly-adapter.js');
-    const built = buildAssemblyAppNodes(proj.doc);
-    for (const b of built) proj.assemblies.set(b.tag, b);
-    proj.dirty = true;
+    // 临时禁用 onProjectOpened 回调, 避免空工程时渲染空场景
+    const savedOnOpened = projectModel.events.onProjectOpened;
+    projectModel.events.onProjectOpened = null;
 
-    // v2: 恢复分类/展开缓存到工程
-    const caches = doc.getCaches();
-    if (caches) {
-      proj.classifyCache = caches.classifyCache || null;
-      proj.unfoldFeaturesCache = caches.unfoldFeaturesCache || null;
-      proj.unfoldedStepCache = caches.unfoldedStepCache || null;
-      proj.lapWireResult = caches.lapWireResult || null;
+    let proj;
+    try {
+      // 创建新工程并批量导入装配体
+      proj = await projectModel.createProject(projectName);
+      for (const asm of doc.assemblies) {
+        proj.doc.addAssemblyFromStep(asm.stepBytes, asm.name);
+      }
+
+      // 构建所有装配体的 AppNode 树并填充 proj.assemblies
+      const { buildAssemblyAppNodes } = await import('../ocaf/assembly-adapter.js');
+      const built = buildAssemblyAppNodes(proj.doc);
+      for (const b of built) proj.assemblies.set(b.tag, b);
+      proj.dirty = true;
+
+      // v2: 恢复分类/展开缓存到工程
+      const caches = doc.getCaches();
+      if (caches) {
+        proj.classifyCache = caches.classifyCache || null;
+        proj.unfoldFeaturesCache = caches.unfoldFeaturesCache || null;
+        proj.unfoldedStepCache = caches.unfoldedStepCache || null;
+        proj.lapWireResult = caches.lapWireResult || null;
+      }
+    } finally {
+      // 恢复回调
+      projectModel.events.onProjectOpened = savedOnOpened;
     }
 
-    // 渲染工程场景 (keepClassify=true 使 renderProjectScene 从 proj 恢复 cs 缓存)
+    // 渲染工程场景 (此时 assemblies 已填充, 不会走空场景分支)
     const { renderProjectScene } = await import('../tool/project.js');
     renderProjectScene(proj, { keepClassify: true });
 
@@ -239,6 +345,14 @@ async function _loadOcafProjectFormat(buf, file) {
       const { restoreLapWires } = await import('./lap-wire.js');
       restoreLapWires(proj.lapWireResult);
     }
+
+    // 自动保存到 IndexedDB
+    const { autoSaveCurrentProject } = await import('../tool/project.js');
+    await autoSaveCurrentProject();
+    const { refreshExplorer } = await import('../tool/explorer.js');
+    await refreshExplorer();
+    dom.status.textContent = `✓ 工程已加载并保存: ${proj.name}`;
+    dom.status.style.color = '#10b981';
   } catch (e) {
     console.error('[loadOcafProjectFormat] failed:', e);
     alert('加载工程文件失败: ' + e.message);
@@ -261,10 +375,19 @@ async function _renderProjectMode(result, file) {
   // v3 自包含模式优先: 用 standaloneAssembliesCache 构建场景
   // (即使已打开工程, 也用 .occf 内嵌的装配体 STEP 而非当前工程)
   if (cs.standaloneAssembliesCache) {
-    const hasOpenProject = !!projectModel.getCurrentProject();
-    if (!hasOpenProject) {
-      // 无工程打开 — 自动创建工程并批量导入装配体, 使其可保存
-      const fileName = (file?.name || 'imported-project').replace(/\.occf$/i, '');
+    const cur = projectModel.getCurrentProject();
+    let projectName;
+    if (cur) {
+      // 有打开工程 → 询问用户: 覆盖 or 新建
+      const choice = await showLoadProjectChoice(cur.name);
+      if (!choice) { dom.loadingOverlay.classList.add('hidden'); return; }
+      projectModel.closeProject(cur.id);
+      projectName = (choice.mode === 'overwrite') ? cur.name : choice.name;
+    } else {
+      // 无工程打开 — 用文件名
+      projectName = (file?.name || 'imported-project').replace(/\.occf$/i, '');
+    }
+    {
       // 保存缓存数据 (Map → Array 以便存入 proj 并随工程持久化)
       const savedClassifyCache = cs.partClassifyCache
         ? [...cs.partClassifyCache.entries()].map(([nodeId, info]) => ({
@@ -279,9 +402,13 @@ async function _renderProjectMode(result, file) {
         : null;
       const savedStandaloneAssemblies = cs.standaloneAssembliesCache;
 
+      // 临时禁用 onProjectOpened 回调, 避免空工程时渲染空场景
+      const savedOnOpened = projectModel.events.onProjectOpened;
+      projectModel.events.onProjectOpened = null;
+
       let proj = null;
       try {
-        proj = await projectModel.createProject(fileName);
+        proj = await projectModel.createProject(projectName);
         // 直接操作 doc 批量添加装配体, 绕过 addAssembly 的事件回调
         // (逐个 addAssembly 会触发 onAssemblyAdded → renderProjectScene, 导致 O(N²) 解析)
         for (const asm of savedStandaloneAssemblies.assemblies) {
@@ -296,19 +423,29 @@ async function _renderProjectMode(result, file) {
         proj.classifyCache = savedClassifyCache;
         proj.unfoldFeaturesCache = savedUnfoldFeaturesCache;
         proj.unfoldedStepCache = savedUnfoldedStepCache;
-        // 一次性渲染 (renderProjectScene 会从 proj 恢复 cs 缓存为 Map)
-        const { renderProjectScene } = await import('../tool/project.js');
-        renderProjectScene(proj, { keepClassify: true });
       } catch (e) {
         console.error('[loadClassificationFile] 自动创建工程失败, 回退到独立渲染:', e);
         if (proj) { try { projectModel.closeProject(proj.id); } catch (_) {} }
         proj = null;
+      } finally {
+        // 恢复回调
+        projectModel.events.onProjectOpened = savedOnOpened;
+      }
+
+      // 一次性渲染 (此时 assemblies 已填充, renderProjectScene 会从 proj 恢复 cs 缓存为 Map)
+      if (proj) {
+        const { renderProjectScene } = await import('../tool/project.js');
+        renderProjectScene(proj, { keepClassify: true });
       }
       if (proj) {
-        // 工程已创建并渲染完成
+        // 工程已创建并渲染完成 — 自动保存到 IndexedDB
+        const { autoSaveCurrentProject } = await import('../tool/project.js');
+        await autoSaveCurrentProject();
+        const { refreshExplorer } = await import('../tool/explorer.js');
+        await refreshExplorer();
         dom.loadingOverlay.classList.add('hidden');
         const featCount = cs.unfoldFeaturesCache?.size || 0;
-        dom.status.textContent = `✓ v3 加载完成 (已创建工程: ${proj.name}) — 已恢复 ${featCount} 个展开结果`;
+        dom.status.textContent = `✓ v3 加载完成 (已创建工程: ${proj.name}) — 已恢复 ${featCount} 个展开结果 (已自动保存)`;
         dom.status.style.color = '#10b981';
         showSaveButton();
         showBatchUnfoldIfApplicable();
@@ -437,6 +574,5 @@ dom.loadClassifyInput.addEventListener('change', async (e) => {
 });
 
 dom.pmLoadLocal.addEventListener('click', () => {
-  dom.projectMenu.classList.remove('open');
   dom.loadClassifyInput.click();
 });

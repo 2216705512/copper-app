@@ -78,6 +78,8 @@ export async function listAll() {
                     createdAt: v.createdAt,
                     updatedAt: v.updatedAt,
                     size: v.xbfBytes ? v.xbfBytes.byteLength : 0,
+                    processId: v.processId || '',
+                    processName: v.processName || '',
                 });
                 cursor.continue();
             } else {

@@ -139,6 +139,14 @@ export async function computePartClassification() {
   dom.status.textContent = `✓ 分类完成: ${leaves.length} 个零件 (${elapsed}s)`;
   dom.status.style.color = '#10b981';
   showSaveButton();
+  // ★ 自动保存: 完成解析后持久化分类结果 + 刷新 Explorer
+  import('../tool/project.js').then((m) => {
+    if (projectModel.getCurrentProject()) {
+      m.autoSaveCurrentProject().then(() => {
+        import('../tool/explorer.js').then((e) => e.refreshExplorer()).catch(() => {});
+      });
+    }
+  }).catch(() => {});
   return true;
 }
 
@@ -193,6 +201,14 @@ export function buildClassifiedTree() {
         const [wk, tk] = key.split('×').map(Number);
         // 汇总零件名列表 (供小结面板展示)
         const partNames = parts.map(p => p.name);
+        // 汇总总长度 (从展开特征中累加)
+        let totalLength = 0;
+        if (cs.unfoldFeaturesCache) {
+          for (const p of parts) {
+            const feat = cs.unfoldFeaturesCache.get(p.nodeId);
+            if (feat?.length) totalLength += feat.length;
+          }
+        }
         // 在桶末尾追加小结节点, 避免用户翻动到桶顶查看信息
         const summary = {
           name: `- 小结: 宽×厚 ${key}  共 ${parts.length} 件 -`,
@@ -205,6 +221,7 @@ export function buildClassifiedTree() {
             thick: tk,
             count: parts.length,
             partNames,
+            totalLength,
           },
         };
         const bucketNodeId = `bkt_${t}_${idx}`;
@@ -240,6 +257,7 @@ export function buildClassifiedTree() {
           summary.name = `- 小结: 宽×厚 ${bucket.bucketInfo.key}  共 ${partCount * sets} 件${sets > 1 ? ` (×${sets}套)` : ''} -`;
           summary.summaryInfo.sets = sets;
           summary.summaryInfo.totalCount = partCount * sets;
+          if (sets > 1) summary.summaryInfo.totalLength *= sets;
         }
       });
 

@@ -15,9 +15,9 @@ export const state = {
   nodeIdToTreeItem: new Map(),   // nodeId → <li> DOM element
 };
 
-// 高亮常量 (不可变, 直接导出) — 红铜色
-export const HIGHLIGHT_EMISSIVE = 0xb87333;
-export const HIGHLIGHT_EMISSIVE_I = 0.6;
+// 高亮常量 (不可变, 直接导出) — 红铜色, 与 amber 黄模型形成明显对比
+export const HIGHLIGHT_EMISSIVE = 0xe2725b;
+export const HIGHLIGHT_EMISSIVE_I = 0.9;
 
 // ============================================================
 // 展开引擎状态
@@ -26,6 +26,9 @@ export const unfoldState = {
   unfolderMod: null,             // sheet_metal_unfolder WASM 模块
   unfolderReady: false,
   preUnfoldSnapshot: null,       // 展开前模型快照
+  // ★ V2 备用展开引擎 (SheetMetalUnfoldPort V2, 仅在 CuPlateUnfolder 失败时回退使用)
+  v2UnfolderMod: null,           // sheet_metal_unfolder_v2 WASM 模块
+  v2Ready: false,
 };
 
 // ============================================================
@@ -62,6 +65,15 @@ export const compareState = {
   compareRendererUnfold: null,
   compareOrigGroup: null,
   compareUnfoldGroup: null,
+};
+
+// ============================================================
+// 折弯动画状态
+// ============================================================
+export const bendAnimState = {
+  bendAnimMode: false,            // 是否处于折弯动画视图
+  nodeId: null,                   // 当前零件 nodeId
+  overlay: null,                  // { scene, camera, renderer, orbit, rafId, onResize, onClose, material, shaders, bends, order, playback }
 };
 
 // ============================================================

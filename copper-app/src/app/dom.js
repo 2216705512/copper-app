@@ -19,6 +19,7 @@ export const dom = {
   pmAddAsm: document.getElementById('pmAddAsm'),
   pmLoadLocal: document.getElementById('pmLoadLocal'),
   pmClose: document.getElementById('pmClose'),
+  pmExport: document.getElementById('pmExport'),
 
   // 工具下拉菜单
   toolDropdown: document.getElementById('toolDropdown'),
@@ -30,12 +31,9 @@ export const dom = {
   viewMenuBtn: document.getElementById('viewMenuBtn'),
   viewMenu: document.getElementById('viewMenu'),
 
-  // 展开参数与按钮
-  flatK: document.getElementById('flatK'),
-  flatR: document.getElementById('flatR'),
-  vertK: document.getElementById('vertK'),
-  vertR: document.getElementById('vertR'),
-  twistC: document.getElementById('twistC'),
+  // 展开参数与按钮 (工程管理弹窗中的工艺参数 dropdown)
+  pmProcessSelect: document.getElementById('pmProcessSelect'),
+  pmProcessDetailBtn: document.getElementById('pmProcessDetailBtn'),
   unfoldBtn: document.getElementById('unfoldBtn'),
   batchUnfoldBtn: document.getElementById('batchUnfoldBtn'),
   restoreBtn: document.getElementById('restoreBtn'),
@@ -48,6 +46,16 @@ export const dom = {
   // 3D 画布
   canvas3d: document.getElementById('canvas3d'),
 
+  // 左侧资源管理器 (Explorer) - 支持 PIN 针固定/自动隐藏
+  explorerPanel: document.getElementById('explorerPanel'),
+  explorerContent: document.getElementById('explorerContent'),
+  explorerNewBtn: document.getElementById('explorerNewBtn'),
+  explorerRefreshBtn: document.getElementById('explorerRefreshBtn'),
+  explorerResizer: document.getElementById('explorerResizer'),
+  explorerPinBtn: document.getElementById('explorerPinBtn'),
+  explorerClearBtn: document.getElementById('explorerClearBtn'),
+  explorerEdgeTab: document.getElementById('explorerEdgeTab'),
+
   // 左侧模型树
   treeContent: document.getElementById('treeContent'),
   asmTabs: document.getElementById('asmTabs'),
@@ -57,12 +65,25 @@ export const dom = {
   propTitle: document.getElementById('propTitle'),
   propContent: document.getElementById('propContent'),
 
+  // 折弯动画视图
+  bendOverlay: document.getElementById('bendOverlay'),
+  bendCloseBtn: document.getElementById('bendCloseBtn'),
+  bendCanvas: document.getElementById('bendCanvas'),
+  bendControlPane: document.getElementById('bendControlPane'),
+  bendPartName: document.getElementById('bendPartName'),
+
   // 分屏对比视图
   compareOverlay: document.getElementById('compareOverlay'),
-  compareSyncToggle: document.getElementById('compareSyncToggle'),
   compareCloseBtn: document.getElementById('compareCloseBtn'),
   compareCanvasOriginal: document.getElementById('compareCanvasOriginal'),
   compareCanvasUnfolded: document.getElementById('compareCanvasUnfolded'),
+  compareCadSvg: document.getElementById('compareCadSvg'),
+  compareView3DBtn: document.getElementById('compareView3DBtn'),
+  compareViewCADBtn: document.getElementById('compareViewCADBtn'),
+  compareFullscreenBtn: document.getElementById('compareFullscreenBtn'),
+  compareCadFitBtn: document.getElementById('compareCadFitBtn'),
+  compareDimRef: document.getElementById('compareDimRef'),
+  compareLegend: document.getElementById('compareLegend'),
 
   // 工程管理弹窗
   projectModal: document.getElementById('projectModal'),

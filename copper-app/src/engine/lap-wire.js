@@ -12,6 +12,7 @@ import { state, classifyState as cs, lapWireState, unfoldState } from '../app/st
 import { dom } from '../app/dom.js';
 import { getWasm } from '../pipeline/wasm-parser.js';
 import { getAppNodeByNodeId } from '../pipeline/shape-bridge.js';
+import * as projectModel from '../ocaf/project-model.js';
 
 const s = state;
 
@@ -197,9 +198,12 @@ export function renderLapWires(lapResult) {
   });
 
   if (totalRendered > 0) {
-    s.rendererCtx.scene.add(lapGroup);
     lapWireState.lapWireGroup = lapGroup;
     lapWireState.lapWireResult = lapResult;
+    // 搭接线仅在装配体视图显示; CAM 视图 (classificationView) 不显示
+    if (!cs.classificationView) {
+      s.rendererCtx.scene.add(lapGroup);
+    }
   }
   return totalRendered;
 }
@@ -257,6 +261,15 @@ export function restoreLapWires(lapResult) {
 export async function detectLapWires() {
   if (!s.currentModel) {
     alert('请先加载装配体');
+    return;
+  }
+
+  // 若已有搭接检测结果 (从工程恢复), 直接显示面板, 不重新计算
+  if (lapWireState.lapWireResult?.lapPairs?.length > 0) {
+    const rendered = renderLapWires(lapWireState.lapWireResult);
+    showLapWireResultPanel(lapWireState.lapWireResult, rendered);
+    dom.status.textContent = `搭接检测已完成 (已有结果): ${lapWireState.lapWireResult.partCount} 零件, ${lapWireState.lapWireResult.lapPairs.length} 对, ${rendered} 条搭接线`;
+    dom.status.style.color = rendered > 0 ? '#10b981' : '#f59e0b';
     return;
   }
 
@@ -597,11 +610,14 @@ export async function recomputeFeatureWithLaps(stepBytes, origBox) {
   mod.HEAPU8.set(new Uint8Array(lapsData.buffer), lapsPtr);
 
   try {
-    const flatK = parseFloat(dom.flatK?.value) || -1;
-    const flatR = parseFloat(dom.flatR?.value) || -1;
-    const vertK = parseFloat(dom.vertK?.value) || -1;
-    const vertR = parseFloat(dom.vertR?.value) || -1;
-    const twistC = parseFloat(dom.twistC?.value) || 1.0;
+    // 优先使用当前工程挂载的工艺参数；若未打开工程则用默认值
+    const proj = projectModel.getCurrentProject();
+    const up = proj?.unfoldParams || projectModel.DEFAULT_UNFOLD_PARAMS;
+    const flatK = Number.isFinite(up.flatK) ? up.flatK : -1;
+    const flatR = Number.isFinite(up.flatR) ? up.flatR : -1;
+    const vertK = Number.isFinite(up.vertK) ? up.vertK : -1;
+    const vertR = Number.isFinite(up.vertR) ? up.vertR : -1;
+    const twistC = Number.isFinite(up.twistC) ? up.twistC : 1.0;
 
     const resultPtr = mod._computeManufactureFeatureWithLaps(
       stepPtr, stepBytes.byteLength,
@@ -632,7 +648,7 @@ export async function recomputeFeatureWithLaps(stepBytes, origBox) {
     }
 
     if (!resultStr || resultStr.length < 2) {
-      console.error('[lap-wire] recomputeFeatureWithLaps failed:', err);
+      console.log('[lap-wire] recomputeFeatureWithLaps returned null (expected for cutting parts):', err);
       return null;
     }
     const feature = JSON.parse(resultStr);
@@ -647,4 +663,161 @@ export async function recomputeFeatureWithLaps(stepBytes, origBox) {
     mod._free(stepPtr);
     mod._free(lapsPtr);
   }
+}
+
+// ============================================================
+// 孔-搭接面包含判定 (压铆 isclinching)
+// ------------------------------------------------------------
+// 规则: 圆孔 (type=="Circle") 的 (x,y) 落在任一搭接面的 XY 区间内 → isclinching=true。
+//   - X 必须在 [min(x1,x2), max(x1,x2)] 内
+//   - 若 vecLapFace 条目含 y1/y2 (V2), Y 也必须在 [min(y1,y2), max(y1,y2)] 内
+//   - 若无 y1/y2 (v1, 搭接面跨全板宽), 仅判 X
+// 退化搭接面 (|x1-x2|<0.5) 忽略; 非 Circle 孔一律 false。
+// ============================================================
+export function isHoleInLapFace(hole, feat) {
+  if (!hole || (hole.type !== 'Circle' && hole.type !== 'CircleType')) return false;
+  const lfs = feat?.vecLapFace;
+  if (!Array.isArray(lfs) || lfs.length === 0) return false;
+  const x = (hole.x != null) ? hole.x : 0;
+  const y = (hole.y != null) ? hole.y : 0;
+  for (const lf of lfs) {
+    if (!lf || lf.x1 == null || lf.x2 == null) continue;
+    if (Math.abs(lf.x1 - lf.x2) < 0.5) continue; // 退化
+    const lo = Math.min(lf.x1, lf.x2);
+    const hi = Math.max(lf.x1, lf.x2);
+    if (x < lo || x > hi) continue;
+    // V2: 同时检查 Y 边界 (搭接面是有限矩形, 非跨全板宽)
+    if (lf.y1 != null && lf.y2 != null && Math.abs(lf.y1 - lf.y2) >= 0.5) {
+      const ylo = Math.min(lf.y1, lf.y2);
+      const yhi = Math.max(lf.y1, lf.y2);
+      if (y < ylo || y > yhi) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+// 给 feat.vecHole 每个孔标注 isclinching (基于 feat.vecLapFace; 无搭接面则全 false)
+export function annotateHolesClinching(feat) {
+  if (!feat || !Array.isArray(feat.vecHole)) return feat;
+  feat.vecHole.forEach(h => { h.isclinching = isHoleInLapFace(h, feat); });
+  return feat;
+}
+
+// ============================================================
+// V2 专用: 用 flatTransform 将 3D 搭接边投影到 V2 flat 2D 坐标, 计算 vecLapFace
+// ------------------------------------------------------------
+// V2 feature 含 flatTransform (n/u/v/theta/minX/minY/sheetOffset), 与孔 XY 同坐标系。
+// 将属于当前零件的搭接边对 (groupLapEdgesForPart) 的 4 个端点投影到 flat 2D,
+// 取 [min_x, max_x] 作为该搭接面的 X 区间 → vecLapFace { x1, x2, isTop:false }。
+//
+// ★ 关键过滤: 只保留在板面平面上的搭接边 (dot(p, sheetNormal) ≈ sheetOffset)。
+//   折弯面上的搭接边投影到板面会得到错误的 X 区间 (影子位置 ≠ 展开后位置),
+//   导致 isclinching 误判 (判断多了) 或漏判 (没有判断成功)。
+//   容差 = thickness + 1mm (覆盖板厚上下两面 + 制造公差)。
+//
+// 返回 vecLapFace 数组 (可能为空), 或 null 表示无法计算 (无搭接数据/无 transform)。
+// ============================================================
+
+// 3D 点 → V2 flat 2D 坐标 (与孔 XY 同一 OBB-local 坐标系)
+function projectToV2Flat(p, ft) {
+  const pu = p[0] * ft.uX + p[1] * ft.uY + p[2] * ft.uZ;
+  const pv = p[0] * ft.vX + p[1] * ft.vY + p[2] * ft.vZ;
+  const c = Math.cos(ft.theta), s = Math.sin(ft.theta);
+  // rotate_neg (与 C++ rotate_neg 一致: 顺时针旋转 theta)
+  const rx = pu * c + pv * s;
+  const ry = -pu * s + pv * c;
+  return { x: rx - ft.minX, y: ry - ft.minY };
+}
+
+// 3D 点沿板面法向的坐标 (用于判断是否在板面上)
+function normalCoord(p, ft) {
+  return p[0] * ft.nX + p[1] * ft.nY + p[2] * ft.nZ;
+}
+
+export async function computeVecLapFaceForV2(feature, origBox) {
+  if (!feature?.flatTransform) {
+    console.log('[lap-wire] computeVecLapFaceForV2: 无 flatTransform, 跳过');
+    return null;
+  }
+  const lapResult = lapWireState.lapWireResult;
+  if (!lapResult?.lapPairs?.length) {
+    console.log('[lap-wire] computeVecLapFaceForV2: 无搭接检测数据');
+    return null;
+  }
+
+  const ft = feature.flatTransform;
+  const thickness = feature.thick || 2.0; // 板厚, 默认 2mm
+  // 容差: 板厚 + 1mm (覆盖上下两面 + 公差)
+  const normalTol = thickness + 1.0;
+  const pairs = groupLapEdgesForPart(lapResult, origBox);
+  if (pairs.length === 0) {
+    console.log('[lap-wire] computeVecLapFaceForV2: 当前零件无搭接边对');
+    return null;
+  }
+
+  console.log(`[lap-wire] computeVecLapFaceForV2: ${pairs.length} 对搭接边, ` +
+    `sheetOffset=${ft.sheetOffset?.toFixed(3)}, thickness=${thickness}, normalTol=${normalTol}`);
+
+  const vecLapFace = [];
+  let skippedOnBend = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i];
+    const verts = [pair.e1.v0, pair.e1.v1, pair.e2.v0, pair.e2.v1];
+
+    // ★ 过滤: 检查所有端点是否在板面平面上 (dot(p, n) ≈ sheetOffset)
+    let onSheet = true;
+    for (const v of verts) {
+      const nc = normalCoord(v, ft);
+      if (Math.abs(nc - ft.sheetOffset) > normalTol) {
+        onSheet = false;
+        break;
+      }
+    }
+    if (!onSheet) {
+      skippedOnBend++;
+      const nc0 = normalCoord(verts[0], ft);
+      console.log(`[lap-wire]   pair#${i}: 跳过 (折弯面上, nc=${nc0.toFixed(2)} vs offset=${ft.sheetOffset?.toFixed(2)})`);
+      continue;
+    }
+
+    // 投影 4 个端点到 flat 2D, 取 XY 区间 (搭接面是有限矩形, 非跨全板宽)
+    const xs = [], ys = [];
+    for (const v of verts) {
+      const p2d = projectToV2Flat(v, ft);
+      xs.push(p2d.x);
+      ys.push(p2d.y);
+    }
+    const x1 = Math.min(...xs), x2 = Math.max(...xs);
+    const y1 = Math.min(...ys), y2 = Math.max(...ys);
+    if (Math.abs(x1 - x2) < 0.5) continue; // 退化搭接面
+
+    // 去重: 同一矩形的 4 条边会产生 2 对搭接边, 投影出相同的 XY 区间
+    const dup = vecLapFace.find(lf =>
+      Math.abs(lf.x1 - x1) < 1.0 && Math.abs(lf.x2 - x2) < 1.0 &&
+      Math.abs(lf.y1 - y1) < 1.0 && Math.abs(lf.y2 - y2) < 1.0);
+    if (dup) {
+      console.log(`[lap-wire]   pair#${i}: 去重 (与已有搭接面相同)`);
+      continue;
+    }
+
+    vecLapFace.push({ x1, x2, y1, y2, isTop: false });
+    console.log(`[lap-wire]   pair#${i}: ✓ X[${x1.toFixed(2)}, ${x2.toFixed(2)}] Y[${y1.toFixed(2)}, ${y2.toFixed(2)}]`);
+  }
+
+  // 打印孔与搭接面的匹配情况 (供调试)
+  const holes = feature.vecHole || [];
+  if (vecLapFace.length > 0 && holes.length > 0) {
+    let matched = 0;
+    for (const h of holes) {
+      const inLap = vecLapFace.some(lf => h.x >= Math.min(lf.x1, lf.x2) && h.x <= Math.max(lf.x1, lf.x2));
+      if (inLap) matched++;
+    }
+    console.log(`[lap-wire] computeVecLapFaceForV2: ${pairs.length} 对 → ${vecLapFace.length} 个搭接面 ` +
+      `(跳过 ${skippedOnBend} 个折弯面), 孔匹配 ${matched}/${holes.length}`);
+  } else {
+    console.log(`[lap-wire] computeVecLapFaceForV2: ${pairs.length} 对 → ${vecLapFace.length} 个搭接面 ` +
+      `(跳过 ${skippedOnBend} 个折弯面)`);
+  }
+  return vecLapFace;
 }

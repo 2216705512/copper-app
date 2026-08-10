@@ -27,9 +27,11 @@ const TYPE_NAMES = { 0: '条料加工', 1: '切割加工', 2: '切后折弯', '-
     const asmTabs = document.getElementById('asmTabs');
     if (!resizer || !panel) return;
 
-    // 同步 asm-tabs 的 left 位置 (紧跟 tree-panel 右侧 + 10px 间距)
+    // 同步 asm-tabs 的 left 位置 = Explorer 宽度 + tree-panel 宽度 + 10px 间距
     function syncAsmTabsLeft(width) {
-        if (asmTabs) asmTabs.style.left = (width + 10) + 'px';
+        if (!asmTabs) return;
+        const expW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--explorer-w'), 10) || 220;
+        asmTabs.style.left = (expW + width + 10) + 'px';
     }
 
     // 恢复上次宽度
@@ -49,7 +51,10 @@ const TYPE_NAMES = { 0: '条料加工', 1: '切割加工', 2: '切后折弯', '-
     });
     document.addEventListener('mousemove', (e) => {
         if (!dragging) return;
-        const w = Math.max(180, Math.min(600, e.clientX));
+        // tree-panel 的 left 已为 var(--explorer-w), 拖拽时 e.clientX 是相对视口,
+        // 需减去 Explorer 宽度得到 tree-panel 自身宽度
+        const expW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--explorer-w'), 10) || 220;
+        const w = Math.max(180, Math.min(600, e.clientX - expW));
         panel.style.width = w + 'px';
         syncAsmTabsLeft(w);
     });
@@ -209,9 +214,10 @@ export function buildTreeUI(meshNode, options = {}) {
     nameSpan.className = 'tree-name ' + (hasMesh ? 'part' : 'assembly');
     nameSpan.textContent = node.name || '(unnamed)';
     if (options.isProject && depth === 1) {
-      nameSpan.title = '点击在分页中单独显示该装配体';
+      nameSpan.title = '点击在分页中单独显示该装配体 (右键可重命名)';
       nameSpan.onclick = () => openAssemblyTab(node.nodeId, node.name);
     } else {
+      nameSpan.title = '右键可重命名';
       nameSpan.onclick = () => selectByNodeId(node.nodeId);
     }
     // ★ 展开失败的零件: 红色醒目标注
@@ -219,6 +225,12 @@ export function buildTreeUI(meshNode, options = {}) {
       nameSpan.classList.add('unfold-failed');
       nameSpan.title = '展开失败 — 几何不符合算法要求 (chain distance faces not parallel)';
     }
+    // ★ 右键重命名 (装配体节点 + 零件节点均可)
+    nameSpan.oncontextmenu = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      showTreeContextMenu(ev.clientX, ev.clientY, node, nameSpan);
+    };
     li.appendChild(nameSpan);
 
     // 分类徽章已移除 — 类型/厚度/尺寸信息统一在零件属性面板"制造分类"区域显示
@@ -431,18 +443,37 @@ export function renderPropertyPanel(nodeId) {
     const feat = cs.unfoldFeaturesCache.get(nodeId);
     if (feat) {
       const { sec: secFeat, body: featBody } = propCollapsibleSection('制造特征 (展开结果)');
-      featBody.appendChild(propRow('展长 × 展宽 × 厚',
-        `${feat.length?.toFixed(1) ?? '?'} × ${feat.width?.toFixed(1) ?? '?'} × ${feat.thick?.toFixed(2) ?? '?'}`));
+      // 展长×展宽×厚: 仅当 feature 有真实尺寸时显示 (perimeter-only feature 跳过)
+      if (feat.length != null || feat.width != null || feat.thick != null) {
+        featBody.appendChild(propRow('展长 × 展宽 × 厚',
+          `${feat.length?.toFixed(1) ?? '?'} × ${feat.width?.toFixed(1) ?? '?'} × ${feat.thick?.toFixed(2) ?? '?'}`));
+      }
+      // 周长 (type=1/2/-1 的最大面外轮廓总长)
+      if (feat.perimeter != null) {
+        if (feat.perimeter >= 0) {
+          featBody.appendChild(propRow('周长', `${feat.perimeter.toFixed(1)} mm`));
+        } else {
+          const pEl = document.createElement('span');
+          pEl.style.color = '#ef4444';
+          pEl.textContent = '无法计算';
+          featBody.appendChild(propRow('周长', pEl));
+        }
+      }
 
       if (feat.vecBend?.length > 0) {
         const bendTable = document.createElement('table');
         bendTable.className = 'prop-table';
-        bendTable.innerHTML = '<thead><tr><td>#</td><td>类型</td><td>角度°</td><td>X</td></tr></thead>';
+        bendTable.innerHTML = '<thead><tr><td>#</td><td>类型</td><td>角度°</td><td>X</td><td>R(小)</td></tr></thead>';
         const tbody = document.createElement('tbody');
-        const BEND_TYPE_NAMES = { flat: '平面', vertical: '垂直', twist: '扭转' };
+        const BEND_TYPE_NAMES = { Flat: '平面', Vertical: '垂直', Twist: '扭转' };
         feat.vecBend.forEach((b, i) => {
           const tr = document.createElement('tr');
-          tr.innerHTML = `<td>${i + 1}</td><td>${BEND_TYPE_NAMES[b.type] || b.type}</td><td>${b.angle?.toFixed(1)}</td><td>${b.x?.toFixed(1)}</td>`;
+          // 平弯显示两个圆柱面中较小的 R 值, 其他类型显示 —
+          // WASM 输出 type 首字母大写: "Flat"/"Vertical"/"Twist"
+          const rCell = (b.type === 'Flat' && b.minRadius != null)
+            ? b.minRadius.toFixed(2)
+            : '—';
+          tr.innerHTML = `<td>${i + 1}</td><td>${BEND_TYPE_NAMES[b.type] || b.type}</td><td>${b.angle?.toFixed(1)}</td><td>${b.x?.toFixed(1)}</td><td>${rCell}</td>`;
           tbody.appendChild(tr);
         });
         bendTable.appendChild(tbody);
@@ -452,20 +483,35 @@ export function renderPropertyPanel(nodeId) {
       }
 
       if (feat.vecHole?.length > 0) {
+        // 标注压铆 isclinching: 已标注则沿用; 否则基于 vecLapFace 现算 (圆孔 x 落在搭接面 X 区间内即为 true)
+        const lfs = Array.isArray(feat.vecLapFace) ? feat.vecLapFace : [];
+        feat.vecHole.forEach(h => {
+          if (h.isclinching != null) return;
+          const x = (h.x != null) ? h.x : 0;
+          h.isclinching = (h.type === 'Circle' || h.type === 'CircleType') && lfs.some(lf =>
+            lf && lf.x1 != null && lf.x2 != null
+            && Math.abs(lf.x1 - lf.x2) >= 0.5
+            && x >= Math.min(lf.x1, lf.x2) && x <= Math.max(lf.x1, lf.x2));
+        });
+        const clinchCount = feat.vecHole.filter(h => h.isclinching).length;
         const holeTable = document.createElement('table');
         holeTable.className = 'prop-table';
         const HOLE_TYPE_NAMES = { CircleType: '圆孔', WaistShapeType: '腰形', PolygonType: '多边形', PolygonSlotType: '多边形槽' };
-        holeTable.innerHTML = '<thead><tr><td>#</td><td>类型</td><td>D</td><td>L</td><td>(X,Y)</td><td>角°</td></tr></thead>';
+        holeTable.innerHTML = '<thead><tr><td>#</td><td>类型</td><td>D</td><td>L</td><td>(X,Y)</td><td>角°</td><td>压铆/攻孔</td></tr></thead>';
         const tbody = document.createElement('tbody');
         feat.vecHole.forEach((h, i) => {
           const tr = document.createElement('tr');
+          const clinchCell = h.isclinching
+            ? '<td><span class="clinch-badge yes">是</span></td>'
+            : '<td style="color:#94a3b8;">—</td>';
           tr.innerHTML = `<td>${i + 1}</td><td>${HOLE_TYPE_NAMES[h.type] || h.type}</td>`
             + `<td>${h.diameter?.toFixed(1) ?? '-'}</td><td>${h.length?.toFixed(1) ?? '-'}</td>`
-            + `<td>${h.x?.toFixed(1)},${h.y?.toFixed(1)}</td><td>${h.angle?.toFixed(1) ?? 0}</td>`;
+            + `<td>${h.x?.toFixed(1)},${h.y?.toFixed(1)}</td><td>${h.angle?.toFixed(1) ?? 0}</td>`
+            + clinchCell;
           tbody.appendChild(tr);
         });
         holeTable.appendChild(tbody);
-        featBody.appendChild(propRow(`孔 (${feat.vecHole.length})`, holeTable));
+        featBody.appendChild(propRow(`孔 (${feat.vecHole.length}, 压铆/攻孔 ${clinchCount})`, holeTable));
       } else {
         featBody.appendChild(propRow('孔', '无'));
       }
@@ -487,19 +533,75 @@ export function renderPropertyPanel(nodeId) {
         featBody.appendChild(propRow('倒角', '无'));
       }
 
-      // 展开对比按钮 (始终可见，放在折叠体外面)
+      // V2 回退展开的零件: 展开对比/折弯动画不可用 (几何坐标系不一致)
+      const isV2Fallback = feat._source === 'v2';
+
+      // 展开对比按钮 (V2 回退零件禁用)
       if (cs.unfoldedStepCache?.has(nodeId) && feat.vecHole?.length > 0) {
         const cmpBtn = document.createElement('button');
         cmpBtn.className = 'prop-action-btn';
         cmpBtn.textContent = '🔍 展开对比';
-        cmpBtn.style.cssText = 'width:100%;margin-top:8px;padding:6px;background:#6366f1;color:#fff;border:1px solid #6366f1;border-radius:4px;cursor:pointer;font-size:12px;';
-        cmpBtn.addEventListener('mouseenter', () => { cmpBtn.style.background = '#4f46e5'; });
-        cmpBtn.addEventListener('mouseleave', () => { cmpBtn.style.background = '#6366f1'; });
-        cmpBtn.addEventListener('click', () => {
-          import('../engine/compare.js').then(m => m.enterComparisonMode(nodeId));
-        });
+        if (isV2Fallback) {
+          cmpBtn.textContent = '🔍 展开对比 (V2回退, 不可用)';
+          cmpBtn.disabled = true;
+          cmpBtn.style.cssText = 'width:100%;margin-top:8px;padding:6px;background:#6b7280;color:#9ca3af;border:1px solid #6b7280;border-radius:4px;cursor:not-allowed;font-size:12px;';
+        } else {
+          cmpBtn.style.cssText = 'width:100%;margin-top:8px;padding:6px;background:#6366f1;color:#fff;border:1px solid #6366f1;border-radius:4px;cursor:pointer;font-size:12px;';
+          cmpBtn.addEventListener('mouseenter', () => { cmpBtn.style.background = '#4f46e5'; });
+          cmpBtn.addEventListener('mouseleave', () => { cmpBtn.style.background = '#6366f1'; });
+          cmpBtn.addEventListener('click', () => {
+            import('../engine/compare.js').then(m => m.enterComparisonMode(nodeId));
+          });
+        }
         secFeat.appendChild(cmpBtn);
       }
+
+      // 折弯动画按钮 (V2 回退零件禁用; 需要 Flat 类型折弯且 angle≠0)
+      if (cs.unfoldedStepCache?.has(nodeId) && feat.vecBend?.some(b => b.type === 'Flat' && b.angle !== 0)) {
+        const bendBtn = document.createElement('button');
+        bendBtn.className = 'prop-action-btn';
+        if (isV2Fallback) {
+          bendBtn.textContent = '🎬 折弯动画 (V2回退, 不可用)';
+          bendBtn.disabled = true;
+          bendBtn.style.cssText = 'width:100%;margin-top:6px;padding:6px;background:#6b7280;color:#9ca3af;border:1px solid #6b7280;border-radius:4px;cursor:not-allowed;font-size:12px;';
+        } else {
+          bendBtn.textContent = '🎬 折弯动画';
+          bendBtn.style.cssText = 'width:100%;margin-top:6px;padding:6px;background:#f59e0b;color:#fff;border:1px solid #f59e0b;border-radius:4px;cursor:pointer;font-size:12px;';
+          bendBtn.addEventListener('mouseenter', () => { bendBtn.style.background = '#d97706'; });
+          bendBtn.addEventListener('mouseleave', () => { bendBtn.style.background = '#f59e0b'; });
+          bendBtn.addEventListener('click', () => {
+            import('../engine/bend-animation.js').then(m => m.enterBendAnimationMode(nodeId));
+          });
+        }
+        secFeat.appendChild(bendBtn);
+      }
+
+      // 导出结构化数据按钮 (供全自动冲剪折设备扫码)
+      const qrBtn = document.createElement('button');
+      qrBtn.className = 'prop-action-btn';
+      qrBtn.textContent = '📤 导出结构化数据 (二维码)';
+      qrBtn.style.cssText = 'width:100%;margin-top:6px;padding:6px;background:#10b981;color:#fff;border:1px solid #10b981;border-radius:4px;cursor:pointer;font-size:12px;';
+      qrBtn.addEventListener('mouseenter', () => { qrBtn.style.background = '#059669'; });
+      qrBtn.addEventListener('mouseleave', () => { qrBtn.style.background = '#10b981'; });
+      qrBtn.addEventListener('click', async () => {
+        const m = await import('../tool/export-feature.js');
+        m.bindQrExportEvents();
+        m.openQrExportModal(nodeId);
+      });
+      secFeat.appendChild(qrBtn);
+
+      // 导出加工端逆向建模数据 (manufacture_feature.json 格式, 含平弯 minRadius)
+      const revBtn = document.createElement('button');
+      revBtn.className = 'prop-action-btn';
+      revBtn.textContent = '📐 导出加工端逆向建模数据';
+      revBtn.style.cssText = 'width:100%;margin-top:6px;padding:6px;background:#0891b2;color:#fff;border:1px solid #0891b2;border-radius:4px;cursor:pointer;font-size:12px;';
+      revBtn.addEventListener('mouseenter', () => { revBtn.style.background = '#0e7490'; });
+      revBtn.addEventListener('mouseleave', () => { revBtn.style.background = '#0891b2'; });
+      revBtn.addEventListener('click', async () => {
+        const m = await import('../tool/export-feature.js');
+        m.exportManufactureFeatureJson(nodeId);
+      });
+      secFeat.appendChild(revBtn);
 
       dom.propContent.appendChild(secFeat);
     }
@@ -631,6 +733,9 @@ export function renderSummaryPanel(info, title) {
   sec1.appendChild(propRow('宽度', `${info.width.toFixed(1)} mm`));
   sec1.appendChild(propRow('厚度', `${info.thick.toFixed(2)} mm`));
   sec1.appendChild(propRow('件数', `${info.totalCount || info.count}`));
+  if (info.totalLength != null && info.totalLength > 0) {
+    sec1.appendChild(propRow('总长', `${info.totalLength.toFixed(2)} mm`));
+  }
   if (info.sets && info.sets > 1) {
     sec1.appendChild(propRow('套数', `${info.sets} 套 (单套 ${info.count} 件)`));
   }
@@ -1126,9 +1231,155 @@ dom.canvas3d.addEventListener('pointerup', (e) => {
     const hit = intersects[0].object;
     const nodeId = hit.userData.nodeId;
     if (nodeId) {
+      // CAM 视图中, 点击当前已显示的零件不触发取消选择
+      // (否则克隆体被移除后场景为空, 模型会突然消失)
+      // 用户如需取消选择, 应再次点击树节点
+      if (cs.classificationView && s.selectedNodeId === nodeId) return;
       selectByNodeId(nodeId);
     }
   } else {
     clearSelection();
   }
 });
+
+// ============================================================
+// 右键上下文菜单 + 内联重命名 (装配体/零件节点)
+// ============================================================
+let _treeContextMenu = null;
+
+function showTreeContextMenu(clientX, clientY, node, nameSpan) {
+  // 关闭已有菜单
+  if (_treeContextMenu) { _treeContextMenu.remove(); _treeContextMenu = null; }
+
+  const menu = document.createElement('div');
+  menu.className = 'tree-context-menu';
+  menu.style.cssText = `
+    position:fixed; left:${clientX}px; top:${clientY}px;
+    background:var(--bg-card); border:1px solid var(--border);
+    border-radius:var(--radius); box-shadow:0 4px 12px rgba(0,0,0,0.15);
+    z-index:200; padding:4px 0; min-width:140px; font-size:12px;
+  `;
+
+  // 重命名
+  const renameItem = document.createElement('div');
+  renameItem.textContent = '✏ 重命名';
+  renameItem.style.cssText = 'padding:6px 14px; cursor:pointer; color:var(--text); white-space:nowrap;';
+  renameItem.addEventListener('mouseenter', () => { renameItem.style.background = 'var(--bg-hover)'; });
+  renameItem.addEventListener('mouseleave', () => { renameItem.style.background = ''; });
+  renameItem.addEventListener('click', () => {
+    menu.remove(); _treeContextMenu = null;
+    startInlineRename(node, nameSpan);
+  });
+  menu.appendChild(renameItem);
+
+  // 复制名称
+  const copyItem = document.createElement('div');
+  copyItem.textContent = '📋 复制名称';
+  copyItem.style.cssText = 'padding:6px 14px; cursor:pointer; color:var(--text); white-space:nowrap;';
+  copyItem.addEventListener('mouseenter', () => { copyItem.style.background = 'var(--bg-hover)'; });
+  copyItem.addEventListener('mouseleave', () => { copyItem.style.background = ''; });
+  copyItem.addEventListener('click', () => {
+    menu.remove(); _treeContextMenu = null;
+    navigator.clipboard?.writeText(node.name || '').then(() => {
+      if (dom.status) { dom.status.textContent = `已复制: ${node.name}`; dom.status.style.color = '#10b981'; }
+    }).catch(() => {});
+  });
+  menu.appendChild(copyItem);
+
+  // 导出 STEP (仅零件节点 — 装配体无独立 shape)
+  const _appNode = getAppNodeByNodeId(node.nodeId);
+  if (_appNode && _appNode.hasShape()) {
+    const stepItem = document.createElement('div');
+    stepItem.textContent = '📦 导出 STEP';
+    stepItem.style.cssText = 'padding:6px 14px; cursor:pointer; color:var(--text); white-space:nowrap;';
+    stepItem.addEventListener('mouseenter', () => { stepItem.style.background = 'var(--bg-hover)'; });
+    stepItem.addEventListener('mouseleave', () => { stepItem.style.background = ''; });
+    stepItem.addEventListener('click', () => {
+      menu.remove(); _treeContextMenu = null;
+      import('../tool/export-feature.js').then(m => m.exportStepModel(node.nodeId));
+    });
+    menu.appendChild(stepItem);
+  }
+
+  document.body.appendChild(menu);
+  _treeContextMenu = menu;
+
+  // 防止菜单超出视口
+  const rect = menu.getBoundingClientRect();
+  if (rect.right > window.innerWidth) menu.style.left = (window.innerWidth - rect.width - 4) + 'px';
+  if (rect.bottom > window.innerHeight) menu.style.top = (window.innerHeight - rect.height - 4) + 'px';
+
+  // 点击外部关闭
+  setTimeout(() => {
+    const closeHandler = (e) => {
+      if (!menu.contains(e.target)) {
+        menu.remove(); _treeContextMenu = null;
+        document.removeEventListener('mousedown', closeHandler);
+      }
+    };
+    document.addEventListener('mousedown', closeHandler);
+  }, 0);
+}
+
+function startInlineRename(node, nameSpan) {
+  const oldName = node.name || '(unnamed)';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = oldName;
+  input.className = 'tree-rename-input';
+  input.style.cssText = `
+    width:100%; min-width:120px; padding:1px 4px;
+    border:1px solid var(--accent); border-radius:3px;
+    background:var(--bg); color:var(--text);
+    font-family:inherit; font-size:12px; font-weight:inherit;
+  `;
+  nameSpan.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let committed = false;
+  const commit = async () => {
+    if (committed) return; committed = true;
+    const newName = input.value.trim();
+    if (!newName || newName === oldName) {
+      // 取消: 恢复原 span
+      input.replaceWith(nameSpan);
+      return;
+    }
+    // 更新数据源
+    node.name = newName;
+    const appNode = getAppNodeByNodeId(node.nodeId);
+    if (appNode) appNode.name = newName;
+    // 同步 Three.js Group 的 name
+    const group = s.nodeIdToGroup.get(node.nodeId);
+    if (group) group.name = newName;
+    // 更新 asm-tabs 标签 (若该装配体有分页)
+    if (dom.asmTabs) {
+      const tab = dom.asmTabs.querySelector(`[data-node-id="${node.nodeId}"]`);
+      if (tab) {
+        const label = tab.querySelector('.asm-tab-label');
+        if (label) label.textContent = newName;
+      }
+    }
+    // 恢复 span (显示新名称)
+    nameSpan.textContent = newName;
+    input.replaceWith(nameSpan);
+    // 触发自动保存
+    try {
+      const m = await import('../tool/project.js');
+      if (m.autoSaveCurrentProject) m.autoSaveCurrentProject();
+    } catch (e) { console.warn('[tree] autoSave failed:', e); }
+    if (dom.status) { dom.status.textContent = `已重命名: ${oldName} → ${newName}`; dom.status.style.color = '#10b981'; }
+  };
+
+  const cancel = () => {
+    if (committed) return; committed = true;
+    input.replaceWith(nameSpan);
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+  });
+  input.addEventListener('blur', () => commit());
+}

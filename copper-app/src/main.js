@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { state } from './app/state.js';
 import { dom } from './app/dom.js';
-import { init, initUnfolder } from './app/init.js';
+import { init, initUnfolder, initUnfolderV2 } from './app/init.js';
 import { createRenderer, fitCameraToModel } from './pipeline/scene-renderer.js';
 import { renderModelOverview } from './ui/tree.js';
 
@@ -17,6 +17,7 @@ import './engine/compare.js';
 import './tool/measure.js';
 import './tool/project.js';
 import './tool/process-menu.js';
+import './tool/explorer.js';
 import './tool/tool-menu.js';
 import './tool/view-menu.js';
 import './engine/lap-wire.js';
@@ -34,8 +35,10 @@ state.rendererCtx.orbitState.target.set(0, 0, 0);
 // ============================================================
 // 启动 WASM
 // ============================================================
-init();
-initUnfolder();
+// chili-wasm (STEP 解析) — 自动打开工程依赖它, 必须先就绪再 parseStepBytes
+const wasmReady = init();
+initUnfolder();                // 展开引擎 (独立加载, 有自己的错误处理)
+initUnfolderV2();              // V2 备用展开引擎 (失败回退使用, 独立加载)
 
 // ============================================================
 // 初始 UI 状态
@@ -43,3 +46,13 @@ initUnfolder();
 renderModelOverview();
 
 console.log('✓ 应用已启动');
+
+// ============================================================
+// 自动打开最新的工程
+// 须等 chili-wasm 就绪, 否则硬刷新时 parseStepBytes 会在 wasm 加载完成前
+// 调用 getWasm() 抛 "WASM 未初始化，请先调用 initWasm()"
+// ============================================================
+wasmReady
+    .then(() => import('./tool/explorer.js'))
+    .then(({ autoOpenLatestProject }) => autoOpenLatestProject())
+    .catch(e => console.warn('[main] 自动打开工程失败:', e));

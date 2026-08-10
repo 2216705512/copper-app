@@ -178,6 +178,8 @@ export function buildThreeSceneTree(meshNode, getMaterialColor, stats) {
 
             // 面 Mesh 也标记 nodeId（用于 Raycaster 拾取时反向查找）
             faceMesh.userData.nodeId = meshNode.nodeId;
+            // 保存 FaceMeshData 引用 (含 TopoDS_Face 数组, 用于 B-Rep 精确拾取)
+            faceMesh.userData.faceMeshData = faces;
         }
 
         // 边线

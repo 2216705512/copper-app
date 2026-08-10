@@ -18,6 +18,34 @@ const s = state;
 export const assemblyVisible = new Map();
 
 // ============================================================
+// 自动保存 (Explorer 取代了手动"保存工程"菜单)
+// 将 cs 中的分类/展开缓存同步到 proj, 然后持久化到 IndexedDB
+// ============================================================
+export async function autoSaveCurrentProject() {
+  const proj = projectModel.getCurrentProject();
+  if (!proj) return;
+  try {
+    proj.classifyCache = cs.partClassifyCache
+      ? [...cs.partClassifyCache.entries()].map(([nodeId, info]) => ({
+          nodeId, type: info.type, thick: info.thick || 0, width: info.width || 0, msg: info.msg || '',
+        }))
+      : null;
+    proj.unfoldFeaturesCache = cs.unfoldFeaturesCache
+      ? [...cs.unfoldFeaturesCache.entries()].map(([nodeId, feat]) => ({ nodeId, feat }))
+      : null;
+    proj.unfoldedStepCache = cs.unfoldedStepCache
+      ? [...cs.unfoldedStepCache.entries()].map(([nodeId, stepBytes]) => ({ nodeId, stepBytes }))
+      : null;
+    proj.lapWireResult = lapWireState.lapWireResult || null;
+    await projectModel.saveProject(proj.id);
+  } catch (e) {
+    console.warn('[autoSave] 自动保存失败:', e);
+    dom.status.textContent = '⚠ 自动保存失败: ' + e.message;
+    dom.status.style.color = '#f59e0b';
+  }
+}
+
+// ============================================================
 // 切换装配体的 3D 可见性 (对号点击)
 // ============================================================
 export function toggleAssemblyVisible(nodeId, checkEl, nameSpan) {
@@ -48,6 +76,36 @@ export function toggleAssemblyVisible(nodeId, checkEl, nameSpan) {
 }
 
 // ============================================================
+// 清空 3D 场景 + UI 状态 (新建/关闭工程时调用)
+// ============================================================
+export function clearSceneAndState() {
+  clearSelection();
+  s.nodeIdToGroup.clear();
+  s.nodeIdToTreeItem.clear();
+  clearNodeMap();
+  resetColorIndex();
+  assemblyVisible.clear();
+
+  if (s.currentModel) s.rendererCtx.scene.remove(s.currentModel);
+  s.currentModel = null;
+  cs.originalMeshRoot = null;
+  cs.classificationView = false;
+  cs.classifyFullModel = null;
+  cs.classifyShownNodeId = null;
+  cs.partClassifyCache = null;
+  cs.unfoldFeaturesCache = null;
+  cs.unfoldedStepCache = null;
+  cs.standaloneAssembliesCache = null;
+  cs.preUnfoldSnapshot = null;
+  dom.classifyBtn.textContent = 'CAM视图';
+  dom.classifyBtn.disabled = true;
+  dom.unfoldBtn.disabled = true;
+  dom.lapWireBtn.disabled = true;
+  dom.treeContent.innerHTML = '<div class="empty-hint">工程为空，请添加装配体</div>';
+  resetAssemblyTabs();
+}
+
+// ============================================================
 // 把工程的多个装配体合成虚拟根 → 走 layer3/4/5 → currentModel
 // opts.keepClassify: 加载 .occf 后调用时为 true, 保留分类/展开缓存
 // ============================================================
@@ -60,23 +118,7 @@ export function renderProjectScene(proj, opts = {}) {
   assemblyVisible.clear();
 
   if (proj.assemblies.size === 0) {
-    if (s.currentModel) s.rendererCtx.scene.remove(s.currentModel);
-    s.currentModel = null;
-    cs.originalMeshRoot = null;
-    cs.classificationView = false;
-    cs.classifyFullModel = null;
-    cs.classifyShownNodeId = null;
-    cs.partClassifyCache = null;
-    cs.unfoldFeaturesCache = null;
-    cs.unfoldedStepCache = null;
-    cs.standaloneAssembliesCache = null;
-    cs.preUnfoldSnapshot = null;
-    dom.classifyBtn.textContent = 'CAM视图';
-    dom.classifyBtn.disabled = true;
-    dom.unfoldBtn.disabled = true;
-    dom.lapWireBtn.disabled = true;
-    dom.treeContent.innerHTML = '<div class="empty-hint">工程为空，请添加装配体</div>';
-    resetAssemblyTabs();
+    clearSceneAndState();
     return;
   }
 
@@ -153,25 +195,22 @@ export function renderProjectScene(proj, opts = {}) {
 // 工程事件订阅
 // ============================================================
 
-// 把工程保存的展开系数加载到弹窗输入框
+// 把工程挂载的工艺参数同步到工程管理弹窗 dropdown
+// (dropdown 选项由 process-menu.js 的 refreshProcessSelect 负责填充)
 function loadUnfoldParamsToUI(proj) {
-  const p = proj.unfoldParams;
-  if (!p) return;
-  if (dom.flatK) dom.flatK.value = p.flatK;
-  if (dom.flatR) dom.flatR.value = p.flatR;
-  if (dom.vertK) dom.vertK.value = p.vertK;
-  if (dom.vertR) dom.vertR.value = p.vertR;
-  if (dom.twistC) dom.twistC.value = p.twistC;
+  if (!dom.pmProcessSelect) return;
+  const processId = proj?.processId || '';
+  // 等待 dropdown 填充后再选中
+  import('./process-menu.js').then((m) => {
+    m.refreshProcessSelect().then(() => {
+      if (dom.pmProcessSelect) dom.pmProcessSelect.value = processId;
+    });
+  });
 }
 
-// 关闭工程时重置为默认值
+// 关闭工程时重置 dropdown 为默认
 function resetUnfoldParamsUI() {
-  if (dom.flatK) dom.flatK.value = -1;
-  if (dom.flatR) dom.flatR.value = -1;
-  if (dom.vertK) dom.vertK.value = -1;
-  if (dom.vertR) dom.vertR.value = -1;
-  if (dom.twistC) dom.twistC.value = 1.0;
-  if (dom.pmProcessName) dom.pmProcessName.textContent = '(默认)';
+  if (dom.pmProcessSelect) dom.pmProcessSelect.value = '';
 }
 
 projectModel.events.onProjectOpened = (proj) => {
@@ -182,6 +221,7 @@ projectModel.events.onProjectOpened = (proj) => {
   if (proj.lapWireResult) {
     restoreLapWires(proj.lapWireResult);
   }
+  refreshExplorerSafe();
   dom.status.textContent = `📂 工程已打开: ${proj.name} (${proj.assemblies.size} 装配体)`;
   dom.status.style.color = '#10b981';
 };
@@ -207,6 +247,7 @@ projectModel.events.onProjectClosed = (proj) => {
   resetAssemblyTabs();
   resetUnfoldParamsUI();
   refreshMenuState();
+  refreshExplorerSafe();
   dom.status.textContent = `✕ 工程已关闭: ${proj.name}`;
   dom.status.style.color = '#6b7280';
 };
@@ -214,97 +255,52 @@ projectModel.events.onProjectClosed = (proj) => {
 projectModel.events.onAssemblyAdded = (proj, asm) => {
   renderProjectScene(proj);
   refreshMenuState();
-  dom.status.textContent = `＋ 装配体已添加: ${asm.name} (当前 ${proj.assemblies.size} 个)`;
+  // ★ 自动保存 (Explorer 模式: 上传模型后自动持久化)
+  autoSaveCurrentProject();
+  refreshExplorerSafe();
+  dom.status.textContent = `＋ 装配体已添加: ${asm.name} (当前 ${proj.assemblies.size} 个) — 已自动保存`;
   dom.status.style.color = '#10b981';
 };
 
 projectModel.events.onAssemblyRemoved = (proj, tag) => {
   renderProjectScene(proj);
   refreshMenuState();
-  dom.status.textContent = `✕ 装配体已移除 (tag=${tag})，剩余 ${proj.assemblies.size} 个`;
+  autoSaveCurrentProject();
+  refreshExplorerSafe();
+  dom.status.textContent = `✕ 装配体已移除 (tag=${tag})，剩余 ${proj.assemblies.size} 个 — 已自动保存`;
   dom.status.style.color = '#6b7280';
 };
 
 projectModel.events.onProjectSaved = (proj) => {
-  dom.status.textContent = `💾 工程已保存: ${proj.name}`;
-  dom.status.style.color = '#10b981';
+  // 自动保存时静默刷新 Explorer (不覆盖更重要的状态文案)
+  refreshExplorerSafe();
 };
 
 // ============================================================
-// 下拉菜单
+// Explorer 刷新 (动态导入避免循环依赖)
 // ============================================================
-dom.projectMenuBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  dom.toolMenu.classList.remove('open');
-  dom.viewMenu.classList.remove('open');
-  dom.projectMenu.classList.toggle('open');
-  refreshMenuState();
-});
-
-document.addEventListener('click', (e) => {
-  if (!dom.projectDropdown.contains(e.target)) dom.projectMenu.classList.remove('open');
-  if (!dom.toolDropdown.contains(e.target)) dom.toolMenu.classList.remove('open');
-  if (!dom.viewDropdown.contains(e.target)) dom.viewMenu.classList.remove('open');
-});
-
-export function refreshMenuState() {
-  const proj = projectModel.getCurrentProject();
-  const hasProj = !!proj;
-  dom.pmCurrentName.textContent = hasProj ? proj.name : '未打开';
-  dom.pmSave.classList.toggle('disabled', !hasProj);
-  dom.pmAddAsm.classList.toggle('disabled', !hasProj);
-  dom.pmClose.classList.toggle('disabled', !hasProj);
+function refreshExplorerSafe() {
+  import('./explorer.js').then((m) => m.refreshExplorer()).catch(() => {});
 }
 
 // ============================================================
-// 菜单项事件
+// 工具栏按钮状态 (平铺式, 无下拉菜单)
 // ============================================================
-dom.pmNew.addEventListener('click', async () => {
-  if (projectModel.getCurrentProject()) { alert('请先关闭当前工程'); return; }
-  const name = prompt('工程名称:');
-  if (!name) return;
-  try {
-    await projectModel.createProject(name);
-    dom.projectMenu.classList.remove('open');
-  } catch (e) { alert('新建失败: ' + e.message); }
-});
-
-dom.pmOpen.addEventListener('click', () => {
-  dom.projectMenu.classList.remove('open');
-  openProjectModal();
-});
-
-dom.pmSave.addEventListener('click', async () => {
+export function refreshMenuState() {
   const proj = projectModel.getCurrentProject();
-  if (!proj) return;
-  // 同步 cs 中的分类/展开缓存 (Map) → proj (Array) 以便持久化
-  proj.classifyCache = cs.partClassifyCache
-    ? [...cs.partClassifyCache.entries()].map(([nodeId, info]) => ({
-        nodeId, type: info.type, thick: info.thick || 0, width: info.width || 0, msg: info.msg || '',
-      }))
-    : null;
-  proj.unfoldFeaturesCache = cs.unfoldFeaturesCache
-    ? [...cs.unfoldFeaturesCache.entries()].map(([nodeId, feat]) => ({ nodeId, feat }))
-    : null;
-  proj.unfoldedStepCache = cs.unfoldedStepCache
-    ? [...cs.unfoldedStepCache.entries()].map(([nodeId, stepBytes]) => ({ nodeId, stepBytes }))
-    : null;
-  // 同步搭接检测结果
-  proj.lapWireResult = lapWireState.lapWireResult || null;
-  try { await projectModel.saveProject(proj.id); }
-  catch (e) { alert('保存失败: ' + e.message); }
-  dom.projectMenu.classList.remove('open');
-});
+  const hasProj = !!proj;
+  if (dom.pmAddAsm) dom.pmAddAsm.classList.toggle('disabled', !hasProj);
+  if (dom.pmClose) dom.pmClose.classList.toggle('disabled', !hasProj);
+  if (dom.pmExport) dom.pmExport.classList.toggle('disabled', !hasProj);
+}
 
-dom.pmManage.addEventListener('click', () => {
-  dom.projectMenu.classList.remove('open');
-  openProjectModal();
-});
-
+// ============================================================
+// 菜单项事件 (新建/打开/保存/管理已迁移至 Explorer, 此处保留添加装配体与关闭)
+// ============================================================
 dom.pmAddAsm.addEventListener('click', () => {
   const proj = projectModel.getCurrentProject();
   if (!proj) return;
-  dom.projectMenu.classList.remove('open');
+  if (dom.pmAddAsm.classList.contains('disabled')) return;
   dom.assemblyFileInput.click();
 });
 
@@ -337,9 +333,42 @@ dom.assemblyFileInput.addEventListener('change', async (e) => {
 dom.pmClose.addEventListener('click', async () => {
   const proj = projectModel.getCurrentProject();
   if (!proj) return;
+  if (dom.pmClose.classList.contains('disabled')) return;
+  // 自动保存模式下 dirty 通常已为 false; 仍保留确认以防万一
   if (proj.dirty && !confirm('工程有未保存改动，确认关闭？')) return;
   projectModel.closeProject(proj.id);
-  dom.projectMenu.classList.remove('open');
+});
+
+dom.pmExport.addEventListener('click', async () => {
+  const proj = projectModel.getCurrentProject();
+  if (!proj) return;
+  if (dom.pmExport.classList.contains('disabled')) return;
+  try {
+    // 先自动保存 (持久化最新缓存到 IndexedDB)
+    await projectModel.saveProject(proj.id);
+    const { get } = await import('../ocaf/project-store.js');
+    const { OcafDocument } = await import('../ocaf/ocaf-document.js');
+    const rec = await get(proj.id);
+    if (!rec) { alert('工程数据不存在'); return; }
+    // 加载 xbfBytes → 设置缓存 → 重新序列化为 v2 (含缓存)
+    const doc = OcafDocument.load(rec.xbfBytes);
+    if (!doc) { alert('工程数据解析失败'); return; }
+    doc.setCaches({
+      classifyCache: rec.classifyCache || null,
+      unfoldFeaturesCache: rec.unfoldFeaturesCache || null,
+      unfoldedStepCache: rec.unfoldedStepCache || null,
+      lapWireResult: rec.lapWireResult || null,
+    });
+    const v2Bytes = doc.save();
+    const blob = new Blob([v2Bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rec.name}.occf`;
+    a.click();
+    URL.revokeObjectURL(url);
+    dom.status.textContent = `✓ 已导出: ${rec.name}.occf`;
+  } catch (err) { alert('导出失败: ' + err.message); }
 });
 
 // ============================================================
@@ -348,6 +377,8 @@ dom.pmClose.addEventListener('click', async () => {
 function openProjectModal() {
   dom.projectModal.classList.remove('hidden');
   refreshProjectList();
+  // 同步刷新工艺 dropdown (会自动选中当前工程挂载的工艺)
+  import('./process-menu.js').then((m) => m.refreshProcessSelect());
 }
 
 function closeProjectModal() {

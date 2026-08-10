@@ -1,17 +1,4 @@
 // ============================================================
-// tool-menu.js — 工具下拉菜单 切换与关闭
+// tool-menu.js — 工具栏已平铺化, 下拉菜单逻辑已移除
+// (按钮事件绑定在各功能模块中: unfold.js / measure.js / lap-wire.js 等)
 // ============================================================
-import { dom } from '../app/dom.js';
-
-// 下拉切换
-dom.toolMenuBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  dom.projectMenu.classList.remove('open');
-  dom.viewMenu.classList.remove('open');
-  dom.toolMenu.classList.toggle('open');
-});
-
-// 点击菜单项后关闭下拉
-dom.toolMenu.addEventListener('click', () => {
-  dom.toolMenu.classList.remove('open');
-});

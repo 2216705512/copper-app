@@ -49,13 +49,15 @@ function normalizeUnfoldParams(p) {
 class Project {
     constructor({ id, name, doc, createdAt, updatedAt, unfoldParams,
                   classifyCache, unfoldFeaturesCache, unfoldedStepCache,
-                  lapWireResult }) {
+                  lapWireResult, processId, processName }) {
         this.id = id;
         this.name = name;
         this.doc = doc;                    // OcafDocument 实例
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.unfoldParams = normalizeUnfoldParams(unfoldParams); // 工艺参数
+        this.processId = processId || '';     // 挂载的工艺记录 ID
+        this.processName = processName || ''; // 挂载的工艺名称
         /** @type {Map<number, {tag, name, appNodeRoot}>} */
         this.assemblies = new Map();
         this.dirty = false;
@@ -126,9 +128,9 @@ export async function createProject(name) {
     // 立即保存一次，建立 IndexedDB 记录
     const xbfBytes = doc.save();
     const unfoldParams = { ...DEFAULT_UNFOLD_PARAMS };
-    await store.put({ id, name, createdAt: ts, updatedAt: ts, xbfBytes, unfoldParams });
+    await store.put({ id, name, createdAt: ts, updatedAt: ts, xbfBytes, unfoldParams, processId: '', processName: '' });
 
-    currentProject = new Project({ id, name, doc, createdAt: ts, updatedAt: ts, unfoldParams });
+    currentProject = new Project({ id, name, doc, createdAt: ts, updatedAt: ts, unfoldParams, processId: '', processName: '' });
     resetAssemblyState();
     events.onProjectOpened?.(currentProject);
     return currentProject;
@@ -177,6 +179,8 @@ export async function openProject(id) {
         unfoldFeaturesCache: record.unfoldFeaturesCache || null,
         unfoldedStepCache: record.unfoldedStepCache || null,
         lapWireResult: record.lapWireResult || null,
+        processId: record.processId || '',
+        processName: record.processName || '',
     });
 
     // 构建所有装配体的 AppNode 树
@@ -224,6 +228,8 @@ export async function saveProject(id) {
         unfoldFeaturesCache: proj.unfoldFeaturesCache || null,
         unfoldedStepCache: proj.unfoldedStepCache || null,
         lapWireResult: proj.lapWireResult || null,
+        processId: proj.processId || '',
+        processName: proj.processName || '',
     });
     proj.updatedAt = ts;
     proj.dirty = false;
@@ -326,11 +332,16 @@ export function getCurrentProject() {
  * 更新当前工程的展开系数 (仅内存；下次 saveProject 时持久化)
  * @param {string} id
  * @param {{flatK,flatR,vertK,vertR,twistC}} params
+ * @param {{processId?:string, processName?:string}} [meta] 挂载的工艺记录元信息
  */
-export function setUnfoldParams(id, params) {
+export function setUnfoldParams(id, params, meta) {
     assertCurrent(id);
     const proj = currentProject;
     const next = normalizeUnfoldParams({ ...proj.unfoldParams, ...params });
     proj.unfoldParams = next;
+    if (meta) {
+        if (typeof meta.processId !== 'undefined') proj.processId = meta.processId;
+        if (typeof meta.processName !== 'undefined') proj.processName = meta.processName;
+    }
     proj.dirty = true;
 }

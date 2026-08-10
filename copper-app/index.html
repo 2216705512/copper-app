@@ -14,51 +14,57 @@
 </head>
 <body>
 
-<!-- 顶部工具栏 -->
+<!-- 顶部工具栏 (平铺式, 无下拉菜单) -->
 <div class="toolbar">
   <span class="app-label">铜排加工软件</span>
-  <!-- 工程下拉菜单 -->
-  <div class="project-dropdown" id="projectDropdown">
-    <button id="projectMenuBtn">📁 工程 <span class="caret">▾</span></button>
-    <div class="project-menu" id="projectMenu">
-      <div class="pm-header">当前: <span id="pmCurrentName">未打开</span></div>
-      <div class="pm-item" id="pmNew">＋ 新建工程…</div>
-      <div class="pm-item" id="pmOpen">📂 打开工程…</div>
-      <div class="pm-item" id="pmSave">💾 保存工程</div>
-      <div class="pm-sep"></div>
-      <div class="pm-item" id="pmManage">⚙ 工程管理…</div>
-      <div class="pm-item" id="pmProcess">🔧 工艺管理…</div>
-      <div class="pm-sep"></div>
-      <div class="pm-item" id="pmAddAsm">＋ 添加装配体…</div>
-      <div class="pm-item" id="pmLoadLocal">📥 加载本地工程文件…</div>
-      <div class="pm-item disabled" id="pmClose">✕ 关闭工程</div>
-    </div>
+  <!-- 工程组 -->
+  <div class="tb-group">
+    <button class="tb-btn" id="pmAddAsm" title="添加 STEP 装配体到当前工程">＋ 添加装配体</button>
+    <button class="tb-btn" id="pmLoadLocal" title="加载本地 .occf 工程文件">📥 加载工程</button>
+    <button class="tb-btn disabled" id="pmClose" title="关闭当前工程">✕ 关闭工程</button>
+    <button class="tb-btn disabled" id="pmExport" title="导出当前工程为 .occf 文件">📤 导出工程</button>
+    <button class="tb-btn" id="pmProcess" title="管理工艺参数库">🔧 工艺管理</button>
   </div>
-  <!-- 工程内添加装配体的隐藏文件输入 -->
-  <!-- 工具下拉菜单 -->
-  <div class="project-dropdown" id="toolDropdown">
-    <button id="toolMenuBtn">🔧 工具 <span class="caret">▾</span></button>
-    <div class="project-menu" id="toolMenu">
-      <button class="pm-item" id="unfoldBtn" disabled>🔻 展开选中零件</button>
-      <button class="pm-item" id="batchUnfoldBtn" disabled style="display:none;">📦 展开全部条料加工零件</button>
-      <div class="pm-sep"></div>
-      <button class="pm-item" id="backCompareBtn" style="display:none;">🔍 返回对比</button>
-      <button class="pm-item" id="measureBtn" disabled>📏 测距</button>
-      <button class="pm-item" id="lapWireBtn" disabled>🔌 搭接检测</button>
-    </div>
+  <span class="tb-sep"></span>
+  <!-- 工具组 -->
+  <div class="tb-group">
+    <button class="tb-btn" id="unfoldBtn" disabled title="展开当前选中的条料加工零件">🔻 展开选中</button>
+    <button class="tb-btn" id="batchUnfoldBtn" disabled style="display:none;" title="展开全部条料加工零件">📦 展开全部</button>
+    <button class="tb-btn" id="backCompareBtn" style="display:none;" title="返回分屏对比视图">🔍 返回对比</button>
+    <button class="tb-btn" id="measureBtn" disabled title="测量两点距离">📏 测距</button>
+    <button class="tb-btn" id="lapWireBtn" disabled title="检测零件间搭接线">🔌 搭接检测</button>
   </div>
-  <!-- 视图下拉菜单 -->
-  <div class="project-dropdown" id="viewDropdown">
-    <button id="viewMenuBtn">👁 视图 <span class="caret">▾</span></button>
-    <div class="project-menu" id="viewMenu">
-      <button class="pm-item" id="classifyBtn" disabled>🏷 CAM视图</button>
-      <button class="pm-item" id="restoreBtn" disabled style="display:none;">↩ 恢复模型</button>
-    </div>
+  <span class="tb-sep"></span>
+  <!-- 视图组 -->
+  <div class="tb-group">
+    <button class="tb-btn" id="classifyBtn" disabled title="切换到 CAM 分类视图">🏷 CAM视图</button>
+    <button class="tb-btn" id="restoreBtn" disabled style="display:none;" title="恢复展开前模型">↩ 恢复模型</button>
   </div>
   <!-- 工程内添加装配体的隐藏文件输入 -->
   <input type="file" id="assemblyFileInput" accept=".step,.stp" hidden multiple>
   <!-- 加载本地工程文件 (.occf) 的隐藏文件输入 -->
   <input type="file" id="loadClassifyInput" accept=".occf" hidden>
+</div>
+
+<!-- 左侧资源管理器 (Explorer) - 支持 PIN 针固定/自动隐藏 -->
+<div class="explorer-panel" id="explorerPanel">
+  <div class="explorer-header">
+    <span class="explorer-title">资源管理器</span>
+    <div class="explorer-actions">
+      <button id="explorerNewBtn" class="explorer-action-btn" title="新建工程">＋</button>
+      <button id="explorerRefreshBtn" class="explorer-action-btn" title="刷新列表">↻</button>
+      <button id="explorerClearBtn" class="explorer-action-btn danger-btn" title="清空所有工程">🗑</button>
+      <button id="explorerPinBtn" class="explorer-action-btn pin-btn" title="固定/自动隐藏 (PIN)">📌</button>
+    </div>
+  </div>
+  <div id="explorerContent">
+    <div class="empty-hint">暂无工程</div>
+  </div>
+  <div class="explorer-resizer" id="explorerResizer"></div>
+</div>
+<!-- 未固定时的边缘窄条 (鼠标悬停展开面板) -->
+<div class="explorer-edge-tab" id="explorerEdgeTab" title="悬停展开资源管理器">
+  <span class="edge-tab-icon">📁</span>
 </div>
 
 <!-- 左侧模型树 -->
@@ -84,13 +90,25 @@
   </div>
 </div>
 
+<!-- 折弯动画视图 (默认隐藏) -->
+<div class="bend-overlay hidden" id="bendOverlay">
+  <div class="bend-toolbar">
+    <span class="bend-title">🎬 折弯动画</span>
+    <span class="bend-part-name" id="bendPartName"></span>
+    <button id="bendCloseBtn" class="bend-close-btn">✕ 关闭</button>
+  </div>
+  <div class="bend-content">
+    <div class="bend-canvas-pane">
+      <canvas id="bendCanvas"></canvas>
+    </div>
+    <div class="bend-control-pane" id="bendControlPane"></div>
+  </div>
+</div>
+
 <!-- 分屏对比视图 (默认隐藏) -->
 <div class="compare-overlay hidden" id="compareOverlay">
   <div class="compare-toolbar">
     <span class="compare-title">🔍 分屏对比视图</span>
-    <label class="compare-sync-label">
-      <input type="checkbox" id="compareSyncToggle"> 同步视角
-    </label>
     <button id="compareCloseBtn" class="compare-close-btn">✕ 关闭对比</button>
   </div>
   <div class="compare-split">
@@ -99,9 +117,22 @@
       <canvas id="compareCanvasOriginal"></canvas>
     </div>
     <div class="compare-pane">
-      <div class="compare-pane-title">展开模型 (展开后 · 孔按直径着色)</div>
+      <div class="compare-pane-title">展开模型 (展开后 · 标注图)</div>
       <canvas id="compareCanvasUnfolded"></canvas>
+      <!-- 3D/CAD 视图切换 -->
+      <div class="compare-view-toggle">
+        <button id="compareView3DBtn" class="compare-toggle-btn active">3D 标注</button>
+        <button id="compareViewCADBtn" class="compare-toggle-btn">2D CAD</button>
+        <button id="compareFullscreenBtn" class="compare-toggle-btn" title="填满整个窗口 (ESC 退出)">⛶ 全屏</button>
+        <button id="compareCadFitBtn" class="compare-toggle-btn hidden" title="重置视图至适合窗口">⊞ 适合窗口</button>
+        <select id="compareDimRef" class="compare-ref-select hidden" title="选择孔定位尺寸参考">
+          <option value="_origin">原点 O(0,0)</option>
+        </select>
+      </div>
+      <!-- 2D CAD 图纸 SVG (默认隐藏) -->
+      <svg id="compareCadSvg" class="hidden" xmlns="http://www.w3.org/2000/svg"></svg>
     </div>
+    <div class="compare-legend" id="compareLegend"></div>
   </div>
 </div>
 
@@ -119,20 +150,17 @@
         <button id="pmRefreshBtn">↻ 刷新</button>
       </div>
       <div class="pm-unfold-params" id="pmUnfoldParams">
-        <div class="pm-section-title">工艺参数 (展开系数) - 当前工程 <span id="pmProcessName" style="color:#6b7280;font-weight:normal;">(默认)</span></div>
-        <div class="pm-unfold-grid">
-          <label title="平面K系数">平面 K</label>
-          <input type="number" id="flatK" value="-1" step="0.01" readonly>
-          <label title="弯曲半径">弯曲 R</label>
-          <input type="number" id="flatR" value="-1" step="0.01" readonly>
-          <label title="垂直K">垂直 K</label>
-          <input type="number" id="vertK" value="-1" step="0.01" readonly>
-          <label title="垂直R">垂直 R</label>
-          <input type="number" id="vertR" value="-1" step="0.01" readonly>
-          <label title="扭转系数">扭转系数</label>
-          <input type="number" id="twistC" value="1.0" step="0.01" readonly>
+        <div class="pm-section-title">
+          工艺参数 (展开系数) - 当前工程
+          <button type="button" id="pmProcessDetailBtn" class="pm-process-detail-btn" title="查看当前工艺参数详细配置">📋 详情</button>
         </div>
-        <div class="pm-unfold-hint">工艺参数已移至「工艺管理」独立管理，此处仅显示当前工程挂载的参数（只读）。<br>请在「工程 → 工艺管理」中创建工艺库并挂载到工程。</div>
+        <div class="pm-unfold-grid pm-unfold-grid-dropdown">
+          <label title="从工艺库中选择一个工艺挂载到当前工程">挂载工艺</label>
+          <select id="pmProcessSelect" style="flex:1;min-width:200px;">
+            <option value="">(默认 -1 -1 -1 -1 1.0)</option>
+          </select>
+        </div>
+        <div class="pm-unfold-hint">从下拉框中选择工艺库中的工艺参数挂载到当前工程。如需查看详细配置，请点击右上角"详情"。</div>
       </div>
       <table>
         <thead>
@@ -236,6 +264,36 @@
     }
   }, 5000);
 </script>
+
+<!-- 结构化数据二维码导出弹窗 -->
+<div class="project-modal hidden" id="qrExportModal">
+  <div class="pm-box" style="max-width:560px;">
+    <div class="pm-titlebar">
+      <span>导出结构化数据 (二维码)</span>
+      <button class="pm-close" id="qrExportClose">✕</button>
+    </div>
+    <div class="pm-body" style="display:flex;flex-direction:column;gap:12px;">
+      <!-- 零件标题 -->
+      <div id="qrPartTitle" style="font-weight:600;color:var(--accent);"></div>
+      <!-- 二维码显示区 (居中) -->
+      <div id="qrCodeContainer" style="display:flex;justify-content:center;padding:12px;background:#fff;border-radius:6px;min-height:240px;"></div>
+      <!-- JSON 预览 (可折叠) -->
+      <div>
+        <div class="sec-title collapsible" id="qrJsonToggle" style="cursor:pointer;">查看 JSON 数据 ▾</div>
+        <pre id="qrJsonPreview" style="max-height:200px;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:8px;border-radius:4px;font-size:11px;line-height:1.4;white-space:pre-wrap;word-break:break-all;"></pre>
+      </div>
+      <!-- 操作按钮 -->
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="qrDownloadJson" style="padding:6px 14px;background:#3b82f6;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;">下载 JSON</button>
+        <button id="qrDownloadPng" style="padding:6px 14px;background:#10b981;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;">下载二维码 PNG</button>
+      </div>
+      <div style="font-size:11px;color:#9ca3af;line-height:1.5;">
+        提示：二维码内容为该零件的完整结构化数据 JSON，供全自动冲剪折设备扫码读取。
+        若数据超过二维码容量上限，将自动降级为"下载 JSON 文件"。
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- 应用入口 (ES Module) -->
 <script type="module" src="./src/main.js"></script>
